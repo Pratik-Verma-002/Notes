@@ -10,7 +10,7 @@ plugins {
 //   KEYSTORE_PASSWORD  keystore password
 //   KEY_ALIAS          key alias
 //   KEY_PASSWORD       key password
-fun signingEnv(name: String): String? = providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+fun signingEnv(name: String): String? = providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotEmpty() } // trim: pasted secrets often carry a trailing newline
 
 val releaseKeystoreFile = signingEnv("KEYSTORE_FILE")?.let(::file)
 val releaseKeystorePassword = signingEnv("KEYSTORE_PASSWORD")
@@ -61,9 +61,7 @@ android {
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
-                enableV1Signing = false // minSdk 31: v2+ is enough, v1 is unnecessary
-                enableV2Signing = true
-                enableV3Signing = true
+                // Signature schemes are left to AGP defaults (v2/v3 for minSdk 31).
             }
         }
     }

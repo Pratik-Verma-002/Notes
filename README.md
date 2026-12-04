@@ -105,6 +105,8 @@ For extra protection, move them to an **Environment** (e.g. `release`) with requ
 - **Tag:** `git tag v1.0.0 && git push origin v1.0.0`. Builds, verifies, uploads the artifacts, and attaches the APK and AAB to a GitHub Release.
 - **Manual:** Actions > *Android Release* > *Run workflow*. Download `signed-release` from the run's artifacts.
 
+Trailing spaces/newlines in secrets and CRLF or line breaks in `KEYSTORE_BASE64` are tolerated (trimmed). The release build runs with `--no-configuration-cache` so credentials never enter a cache entry.
+
 The workflow decodes the keystore into the runner's temp directory, checks it opens, builds `assembleRelease bundleRelease`, verifies the APK's certificate matches your keystore, uploads only the APK/AAB, then deletes the keystore (even on failure).
 
 ### 5. Local release build (optional)
@@ -120,4 +122,7 @@ Without these variables, any task whose name contains "release" fails with a cle
 | `GitHub secret X is not set` | Add the secret (names are case-sensitive) |
 | `Cannot open keystore or alias` | Wrong `KEYSTORE_PASSWORD` or `KEY_ALIAS` |
 | `Decoded keystore is empty` | `KEYSTORE_BASE64` truncated or has wrong content; re-encode with `-w0` |
+| `KEY_PASSWORD cannot unlock the key` | Key password differs from the store password. Set `KEY_PASSWORD` to the *key* password (the one asked for after the alias) |
+| `KEY_ALIAS does not exist` | Alias typo. Names in the keystore are printed in the log (run `keytool -list -keystore release-key.jks`) |
+| Build fails right after "verified" | Open the Gradle step; `--stacktrace` is on. Send the first `What went wrong` block |
 | `Release signing is not configured` (local) | Export the four variables, `KEYSTORE_FILE` must point to an existing file |

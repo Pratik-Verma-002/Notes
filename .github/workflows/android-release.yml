@@ -59,31 +59,53 @@ jobs:
           set -euo pipefail
           umask 077
           KEYSTORE_FILE="$RUNNER_TEMP/release-signing.jks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          # Strip CR/LF/spaces first: secrets pasted from Windows or wrapped files often contain them.
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > "$KEYSTORE_FILE" \
+            || { echo "::error::KEYSTORE_BASE64 is not valid Base64. Re-encode with: base64 -w0 release-key.jks"; exit 1; }
           [ -s "$KEYSTORE_FILE" ] || { echo "::error::Decoded keystore is empty. Check KEYSTORE_BASE64."; exit 1; }
           # Only the path (not a secret) is shared with later steps.
           echo "KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
-      - name: Check keystore opens with the supplied credentials
+      - name: Verify keystore, alias and key password
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          # ":env" makes keytool read the password from the environment, never from the command line.
-          keytool -list -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null \
-            || { echo "::error::Cannot open keystore or alias. Check KEYSTORE_PASSWORD and KEY_ALIAS."; exit 1; }
-          # SHA-256 of the public certificate is not secret; it is used to verify the build below.
-          fp=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" \
+          trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+          # Same trimming Gradle applies, so CI checks exactly what the build will use. Values are never printed.
+          SP=$(trim "$KEYSTORE_PASSWORD"); KA=$(trim "$KEY_ALIAS"); KP=$(trim "$KEY_PASSWORD")
+          export SP KA KP
+
+          # 1) keystore opens with the store password (":env" keeps passwords off the command line)
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass:env SP > /dev/null 2>&1 \
+            || { echo "::error::Keystore will not open: KEYSTORE_PASSWORD is wrong, or KEYSTORE_BASE64 is not your .jks."; exit 1; }
+          # 2) alias exists
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass:env SP -alias "$KA" > /dev/null 2>&1 \
+            || { echo "::error::KEY_ALIAS does not exist in the keystore. Aliases are listed below (names only):"
+                 keytool -list -keystore "$KEYSTORE_FILE" -storepass:env SP 2>/dev/null | grep -E 'PrivateKeyEntry|trustedCertEntry' | cut -d, -f1 || true
+                 exit 1; }
+          # 3) key password can actually unlock the private key (store and key passwords can differ)
+          CHECK="$RUNNER_TEMP/keycheck.p12"
+          keytool -importkeystore -srckeystore "$KEYSTORE_FILE" -srcalias "$KA" \
+              -srcstorepass:env SP -srckeypass:env KP \
+              -destkeystore "$CHECK" -deststoretype PKCS12 -deststorepass:env SP -noprompt > /dev/null 2>&1 \
+            || { rm -f "$CHECK"; echo "::error::KEY_PASSWORD cannot unlock the key for this alias (it may differ from KEYSTORE_PASSWORD)."; exit 1; }
+          rm -f "$CHECK"
+          # Public certificate fingerprint is not secret; used to verify the built APK.
+          fp=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env SP -alias "$KA" 2>/dev/null \
                  | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
+          [ -n "$fp" ] || { echo "::error::Could not read certificate fingerprint."; exit 1; }
           echo "EXPECTED_CERT_SHA256=$fp" >> "$GITHUB_ENV"
+          echo "Keystore, alias and key password verified. Certificate SHA-256: $fp"
 
       - name: Build signed release APK and AAB
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease bundleRelease
+        run: ./gradlew --no-daemon --no-configuration-cache --stacktrace assembleRelease bundleRelease
 
       - name: Verify artifacts are signed with the release key
         run: |
@@ -95,7 +117,10 @@ jobs:
           "$APKSIGNER" verify --verbose "$APK"
           apk_fp=$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}')
           [ "$apk_fp" = "$EXPECTED_CERT_SHA256" ] || { echo "::error::APK is not signed with the release key."; exit 1; }
-          jarsigner -verify "$AAB" > /dev/null || { echo "::error::AAB signature check failed."; exit 1; }
+          # jarsigner exits 0 even for unsigned jars, so check its message and the signer certificate explicitly.
+          jarsigner -verify "$AAB" 2>&1 | grep -q 'jar verified' || { echo "::error::AAB is not signed or fails verification."; exit 1; }
+          aab_fp=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
+          [ "$aab_fp" = "$EXPECTED_CERT_SHA256" ] || { echo "::error::AAB is not signed with the release key."; exit 1; }
           echo "APK signed with expected release certificate: $apk_fp"
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
           echo "AAB_PATH=$AAB" >> "$GITHUB_ENV"
