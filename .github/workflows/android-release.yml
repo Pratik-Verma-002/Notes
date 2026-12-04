@@ -1,0 +1,126 @@
+name: Android Release
+
+# Builds a signed release APK and AAB. Runs on version tags (v1.2.3) or manually.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write   # only used to attach files to a GitHub Release on tag pushes
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      # Fails fast, without printing any value, if a secret is missing.
+      - name: Verify signing secrets exist
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::GitHub secret $name is not set. See README > Release Signing."
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Decode keystore to runner temp
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE_FILE="$RUNNER_TEMP/release-signing.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          [ -s "$KEYSTORE_FILE" ] || { echo "::error::Decoded keystore is empty. Check KEYSTORE_BASE64."; exit 1; }
+          # Only the path (not a secret) is shared with later steps.
+          echo "KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
+      - name: Check keystore opens with the supplied credentials
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          # ":env" makes keytool read the password from the environment, never from the command line.
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null \
+            || { echo "::error::Cannot open keystore or alias. Check KEYSTORE_PASSWORD and KEY_ALIAS."; exit 1; }
+          # SHA-256 of the public certificate is not secret; it is used to verify the build below.
+          fp=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" \
+                 | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "EXPECTED_CERT_SHA256=$fp" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK and AAB
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Verify artifacts are signed with the release key
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          AAB=$(find app/build/outputs/bundle/release -name '*.aab' | head -n 1)
+          [ -n "$APK" ] && [ -n "$AAB" ] || { echo "::error::Release APK or AAB not found."; exit 1; }
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "$APK"
+          apk_fp=$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}')
+          [ "$apk_fp" = "$EXPECTED_CERT_SHA256" ] || { echo "::error::APK is not signed with the release key."; exit 1; }
+          jarsigner -verify "$AAB" > /dev/null || { echo "::error::AAB signature check failed."; exit 1; }
+          echo "APK signed with expected release certificate: $apk_fp"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          echo "AAB_PATH=$AAB" >> "$GITHUB_ENV"
+
+      # Only the built APK/AAB are uploaded. The keystore lives in $RUNNER_TEMP and is never an artifact.
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-release
+          path: |
+            ${{ env.APK_PATH }}
+            ${{ env.AAB_PATH }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to GitHub Release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" "$APK_PATH" "$AAB_PATH" --clobber
+
+      - name: Delete keystore
+        if: always()
+        run: |
+          if [ -n "${KEYSTORE_FILE:-}" ]; then shred -u "$KEYSTORE_FILE" 2>/dev/null || rm -f "$KEYSTORE_FILE"; fi
+          rm -f "$RUNNER_TEMP"/release-signing.jks
