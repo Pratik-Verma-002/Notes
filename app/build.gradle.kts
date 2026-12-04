@@ -38,9 +38,8 @@ if (releaseRequested && !hasReleaseSigning) {
 android {
     namespace = "app.notes.secret.cwp"
     compileSdk {
-        version = release(version = 36) {
-            minorApiLevel = 1
-        }
+        // androidx.core 1.19 / lifecycle 2.11 require compileSdk 37+. targetSdk and minSdk stay unchanged.
+        version = release(version = 37)
     }
 
     defaultConfig {
