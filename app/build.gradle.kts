@@ -108,6 +108,7 @@ dependencies {
 
 //    Compose foundation
     implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
 
 //    Compose navigation
     implementation(libs.androidx.navigation.compose)
