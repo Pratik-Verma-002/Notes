@@ -15,7 +15,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -201,7 +200,7 @@ class DriveApiService(
     }
 
     /** Asks the session how many bytes it has. Null means the upload already completed. */
-    private suspend fun queryCommitted(session: HttpUrl, total: Long): Long? {
+    private suspend fun queryCommitted(session: String, total: Long): Long? {
         val req = Request.Builder().url(session).put(ByteArray(0).toRequestBody(null)).header("Content-Range", "bytes */$total").build()
         return executeRaw(req) { resp ->
             when (resp.code) {
@@ -212,7 +211,7 @@ class DriveApiService(
         }
     }
 
-    private suspend fun queryDone(session: HttpUrl, total: Long): DriveFile? {
+    private suspend fun queryDone(session: String, total: Long): DriveFile? {
         val req = Request.Builder().url(session).put(ByteArray(0).toRequestBody(null)).header("Content-Range", "bytes */$total").build()
         return executeRaw(req) { resp -> if (resp.code in 200..201) parseFile(json.parseToJsonElement(resp.body.string()).jsonObject) else null }
     }
@@ -222,6 +221,7 @@ class DriveApiService(
     /** Streams file content into [sink]. Returns bytes written. [onProgress] receives (written, totalOrMinus1). */
     suspend fun download(fileId: String, sink: OutputStream, onProgress: (Long, Long) -> Unit = { _, _ -> }): Long =
         withContext(Dispatchers.IO) {
+            val ctx = currentCoroutineContext() // captured here: the read loop below runs in a non-suspend callback
             val req = Request.Builder().url(filesUrl(fileId).addQueryParameter("alt", "media").build()).get()
             execute(req) { resp ->
                 val len = resp.body.contentLength()
@@ -229,7 +229,7 @@ class DriveApiService(
                 resp.body.byteStream().use { input ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
-                        currentCoroutineContext().ensureActive()
+                        ctx.ensureActive()
                         val n = input.read(buf)
                         if (n < 0) break
                         sink.write(buf, 0, n); written += n; onProgress(written, len)
