@@ -121,7 +121,7 @@ jobs:
           "$APKSIGNER" verify --verbose "$APK"
           CERTS=$("$APKSIGNER" verify --print-certs "$APK")
           # Every signer's SHA-256 digest (public information), normalized.
-          APK_FPS=$(printf '%s\n' "$CERTS" | awk -F': ' '/certificate SHA-256 digest/{print $2}' | while read -r l; do printf '%s\n' "$l" | norm; echo; done | grep -v '^$' || true)
+          APK_FPS=$(printf '%s\n' "$CERTS" | awk '/certificate SHA-256 digest/{print $NF}' | while read -r l; do printf '%s\n' "$l" | norm; echo; done | grep -v '^$' || true)
           if ! printf '%s\n' "$APK_FPS" | grep -qx "$EXPECTED"; then
             echo "::error::APK is not signed with the release key."
             echo "Expected (keystore) SHA-256 : $EXPECTED"
@@ -133,7 +133,7 @@ jobs:
           apk_fp="$EXPECTED"
           # jarsigner exits 0 even for unsigned jars, so check its message and the signer certificate explicitly.
           jarsigner -verify "$AAB" 2>&1 | grep -q 'jar verified' || { echo "::error::AAB is not signed or fails verification."; exit 1; }
-          aab_fp=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
+          aab_fp=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk '/SHA256:/{print $NF; exit}' | tr -d ':' | tr 'A-F' 'a-f')
           [ "$aab_fp" = "$EXPECTED" ] || { echo "::error::AAB is not signed with the release key."; exit 1; }
           echo "APK signed with expected release certificate: $apk_fp"
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
