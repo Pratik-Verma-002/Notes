@@ -1,8 +1,11 @@
 package app.notes.secret.cwp.notes
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.notes.secret.cwp.settings.AppSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -11,72 +14,156 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+
+enum class HomeFilter(val label: String) { All("All"), Pinned("Pinned"), Favorites("Favorites"), Archived("Archived") }
 
 class NotesViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = NotesRepository(File(app.filesDir, "notes.json"))
+    private val attachmentStore = AttachmentStore(File(app.filesDir, "attachments"))
+    val settings = AppSettings(app)
+
+    /** Every note, including archived and trashed. Screens filter what they need. */
+    val allNotes: StateFlow<List<Note>> = repo.notes
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
-    /** The note currently open in the editor (null = list screen). Lives here so rotation never loses typing. */
+    private val _filter = MutableStateFlow(HomeFilter.All)
+    val filter: StateFlow<HomeFilter> = _filter.asStateFlow()
+
+    /** Note open in the detail screen (by id, so the screen always shows the latest saved version). */
+    private val _viewingId = MutableStateFlow<String?>(null)
+    val viewingId: StateFlow<String?> = _viewingId.asStateFlow()
+
+    /** Note open in the editor. Lives here so rotation never loses typing. */
     private val _draft = MutableStateFlow<Note?>(null)
     val draft: StateFlow<Note?> = _draft.asStateFlow()
+    private val _draftIsNew = MutableStateFlow(false)
+    val draftIsNew: StateFlow<Boolean> = _draftIsNew.asStateFlow()
 
-    /** Pinned first, then most recently edited; filtered by the search box. */
-    val visibleNotes: StateFlow<List<Note>> = combine(repo.notes, _query) { list, q ->
+    val visibleNotes: StateFlow<List<Note>> = combine(repo.notes, _query, _filter) { list, q, f ->
         val needle = q.trim()
-        list.filter { needle.isEmpty() || it.title.contains(needle, ignoreCase = true) || it.content.contains(needle, ignoreCase = true) }
+        list.asSequence()
+            .filter { it.deletedAt == null }
+            .filter {
+                when (f) {
+                    HomeFilter.All -> !it.archived
+                    HomeFilter.Pinned -> it.pinned && !it.archived
+                    HomeFilter.Favorites -> it.favorite && !it.archived
+                    HomeFilter.Archived -> it.archived
+                }
+            }
+            .filter { needle.isEmpty() || it.title.contains(needle, true) || it.content.contains(needle, true) || it.tags.any { t -> t.contains(needle, true) } }
             .sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
+            .toList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val noteCount: StateFlow<Int> = combine(repo.notes, _query) { list, _ -> list.size }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+    val favoriteNotes: StateFlow<List<Note>> = repo.notes.combine(_query) { list, _ ->
+        list.filter { it.deletedAt == null && it.favorite }.sortedByDescending { it.updatedAt }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val trashedNotes: StateFlow<List<Note>> = repo.notes.combine(_query) { list, _ ->
+        list.filter { it.deletedAt != null }.sortedByDescending { it.deletedAt }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val folders: StateFlow<List<String>> = combine(repo.notes, settings.customFolders) { notes, custom ->
+        (listOf(DEFAULT_FOLDER, "Work") + custom + notes.map { it.folder })
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, listOf(DEFAULT_FOLDER, "Work"))
 
     init {
         viewModelScope.launch { repo.load() }
     }
 
+    // ---- list state ---------------------------------------------------------------------------------------------
     fun setQuery(q: String) { _query.value = q }
+    fun setFilter(f: HomeFilter) { _filter.value = f }
+    fun addFolder(name: String) = settings.addFolder(name)
 
-    fun newNote() { _draft.value = Note() }
-    fun open(note: Note) { _draft.value = note }
+    // ---- detail -------------------------------------------------------------------------------------------------
+    fun openDetail(note: Note) { _viewingId.value = note.id }
+    fun closeDetail() { _viewingId.value = null }
 
-    fun updateDraft(title: String, content: String) {
-        _draft.update { it?.copy(title = title, content = content) }
+    fun togglePin(note: Note) = update(note) { it.copy(pinned = !it.pinned) }
+    fun toggleFavorite(note: Note) = update(note) { it.copy(favorite = !it.favorite) }
+    fun toggleArchive(note: Note) = update(note) { it.copy(archived = !it.archived, pinned = if (!it.archived) false else it.pinned) }
+    fun moveToTrash(note: Note) = update(note) { it.copy(deletedAt = System.currentTimeMillis(), pinned = false) }
+    fun restore(note: Note) = update(note) { it.copy(deletedAt = null) }
+
+    fun deleteForever(note: Note) {
+        viewModelScope.launch {
+            repo.delete(note.id)
+            withContext(Dispatchers.IO) { note.attachments.forEach(attachmentStore::delete) }
+        }
     }
 
-    fun togglePinDraft() {
-        _draft.update { it?.copy(pinned = !it.pinned) }
+    /** Tap on a checklist line in the detail screen flips its box and saves. */
+    fun toggleChecklistLine(note: Note, lineIndex: Int) {
+        val lines = note.content.split("\n").toMutableList()
+        val line = lines.getOrNull(lineIndex) ?: return
+        lines[lineIndex] = when {
+            line.startsWith(CHECK_OFF) -> CHECK_ON + line.removePrefix(CHECK_OFF)
+            line.startsWith(CHECK_ON) -> CHECK_OFF + line.removePrefix(CHECK_ON)
+            else -> return
+        }
+        update(note) { it.copy(content = lines.joinToString("\n")) }
     }
 
-    /** Back from the editor: save (or drop, if empty) and return to the list. */
+    private fun update(note: Note, change: (Note) -> Note) {
+        viewModelScope.launch {
+            val latest = repo.notes.value.firstOrNull { it.id == note.id } ?: note
+            repo.upsert(change(latest).copy(updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    // ---- editor -------------------------------------------------------------------------------------------------
+    fun newNote() { _draft.value = Note(); _draftIsNew.value = true }
+    fun editNote(note: Note) { _draft.value = note; _draftIsNew.value = false }
+
+    fun changeDraft(change: (Note) -> Note) { _draft.update { it?.let(change) } }
+
+    /** Back or Save: store the note (an empty new note is simply discarded) and close the editor. */
     fun closeEditor() {
         val d = _draft.value ?: return
         _draft.value = null
         commit(d)
     }
 
-    /** App going to background: persist the draft but keep the editor open. */
-    fun persistDraft() {
-        _draft.value?.let { commit(it) }
+    /** App going to background: persist what was typed but keep the editor open. */
+    fun persistDraft() { _draft.value?.let { commit(it) } }
+
+    fun addAttachment(uri: Uri) {
+        viewModelScope.launch {
+            val a = withContext(Dispatchers.IO) {
+                runCatching { attachmentStore.import(getApplication<Application>().contentResolver, uri) }.getOrNull()
+            } ?: return@launch
+            _draft.update { it?.copy(attachments = it.attachments + a) }
+        }
     }
 
-    fun deleteDraft() {
-        val d = _draft.value ?: return
-        _draft.value = null
-        viewModelScope.launch { repo.delete(d.id) }
+    fun removeAttachment(a: Attachment) {
+        _draft.update { it?.copy(attachments = it.attachments.filterNot { x -> x.id == a.id }) }
+        // The file is deleted once the note is saved without it (see commit) so Back never loses an attachment.
     }
+
+    fun attachmentFile(a: Attachment): File = attachmentStore.file(a)
 
     private fun commit(d: Note) {
         viewModelScope.launch {
-            if (d.title.isBlank() && d.content.isBlank()) {
-                repo.delete(d.id)
+            val existing = repo.notes.value.firstOrNull { it.id == d.id }
+            val empty = d.title.isBlank() && d.content.isBlank() && d.attachments.isEmpty()
+            if (empty) {
+                if (existing != null) repo.delete(d.id)
                 return@launch
             }
-            val existing = repo.notes.value.firstOrNull { it.id == d.id }
-            val unchanged = existing != null && existing.title == d.title &&
-                existing.content == d.content && existing.pinned == d.pinned
+            if (existing != null) {
+                val removed = existing.attachments.filter { old -> d.attachments.none { it.id == old.id } }
+                if (removed.isNotEmpty()) withContext(Dispatchers.IO) { removed.forEach(attachmentStore::delete) }
+            }
+            val unchanged = existing != null && existing.copy(updatedAt = 0) == d.copy(updatedAt = 0)
             if (!unchanged) repo.upsert(d.copy(updatedAt = System.currentTimeMillis()))
         }
     }

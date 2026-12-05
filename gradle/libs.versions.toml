@@ -40,6 +40,9 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 #Compose Material 3 (version managed by the BOM)
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 
+#Compose icons (outlined line icons used by the design)
+androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+
 #Compose UI foundation
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 
