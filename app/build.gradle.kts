@@ -35,6 +35,15 @@ if (releaseRequested && !hasReleaseSigning) {
     )
 }
 
+// Second line of defense: even if a release task is reached indirectly (IDE, task abbreviation, dependsOn),
+// refuse to package or bundle a release without signing credentials instead of producing a debug-signed/unsigned file.
+val signingConfigured = hasReleaseSigning
+tasks.matching { it.name in setOf("packageRelease", "bundleRelease", "signReleaseBundle") }.configureEach {
+    doFirst {
+        check(signingConfigured) { "Release signing credentials are missing; refusing to build a release." }
+    }
+}
+
 android {
     namespace = "app.notes.secret.cwp"
     compileSdk {

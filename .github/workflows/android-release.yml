@@ -105,7 +105,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon --no-configuration-cache --stacktrace assembleRelease bundleRelease
+        run: ./gradlew --no-daemon --no-configuration-cache --no-build-cache --stacktrace assembleRelease bundleRelease
 
       - name: Verify artifacts are signed with the release key
         run: |
@@ -114,16 +114,42 @@ jobs:
           AAB=$(find app/build/outputs/bundle/release -name '*.aab' | head -n 1)
           [ -n "$APK" ] && [ -n "$AAB" ] || { echo "::error::Release APK or AAB not found."; exit 1; }
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          # Lowercase hex with no colons/spaces/CR, so keytool ("AB:CD:..") and apksigner ("abcd..") compare equal.
+          norm() { tr -d ': \r\n\t' | tr 'A-F' 'a-f'; }
+          EXPECTED=$(printf '%s' "$EXPECTED_CERT_SHA256" | norm)
+          [ -n "$EXPECTED" ] || { echo "::error::Expected certificate fingerprint is empty."; exit 1; }
           "$APKSIGNER" verify --verbose "$APK"
-          apk_fp=$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest/{print $2; exit}')
-          [ "$apk_fp" = "$EXPECTED_CERT_SHA256" ] || { echo "::error::APK is not signed with the release key."; exit 1; }
+          CERTS=$("$APKSIGNER" verify --print-certs "$APK")
+          # Every signer's SHA-256 digest (public information), normalized.
+          APK_FPS=$(printf '%s\n' "$CERTS" | awk -F': ' '/certificate SHA-256 digest/{print $2}' | while read -r l; do printf '%s\n' "$l" | norm; echo; done | grep -v '^$' || true)
+          if ! printf '%s\n' "$APK_FPS" | grep -qx "$EXPECTED"; then
+            echo "::error::APK is not signed with the release key."
+            echo "Expected (keystore) SHA-256 : $EXPECTED"
+            echo "APK signer SHA-256 digest(s):"; printf '%s\n' "$APK_FPS"
+            printf '%s\n' "$CERTS" | grep -E 'certificate DN|SHA-256' || true
+            echo "Hint: if the APK digest is a well-known debug key (CN=Android Debug), Gradle fell back to the debug keystore. See the 'signingReport' step output below."
+            exit 1
+          fi
+          apk_fp="$EXPECTED"
           # jarsigner exits 0 even for unsigned jars, so check its message and the signer certificate explicitly.
           jarsigner -verify "$AAB" 2>&1 | grep -q 'jar verified' || { echo "::error::AAB is not signed or fails verification."; exit 1; }
           aab_fp=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
-          [ "$aab_fp" = "$EXPECTED_CERT_SHA256" ] || { echo "::error::AAB is not signed with the release key."; exit 1; }
+          [ "$aab_fp" = "$EXPECTED" ] || { echo "::error::AAB is not signed with the release key."; exit 1; }
           echo "APK signed with expected release certificate: $apk_fp"
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
           echo "AAB_PATH=$AAB" >> "$GITHUB_ENV"
+
+      # Runs only if an earlier step failed. signingReport prints which keystore path/alias Gradle uses and the
+      # certificate fingerprints (public data). It never prints passwords.
+      - name: Diagnose signing (on failure)
+        if: failure()
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          [ -n "${KEYSTORE_FILE:-}" ] && [ -s "$KEYSTORE_FILE" ] || { echo "Keystore file not present; nothing to diagnose."; exit 0; }
+          ./gradlew --no-daemon --no-configuration-cache -q :app:signingReport 2>&1 | grep -E 'Variant:|Config:|Store:|Alias:|SHA-256|Valid until' | grep -iA6 -B1 'Variant: release' || true
 
       # Only the built APK/AAB are uploaded. The keystore lives in $RUNNER_TEMP and is never an artifact.
       - name: Upload release artifacts
