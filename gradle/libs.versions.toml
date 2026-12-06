@@ -17,6 +17,9 @@ kotlin = "2.4.0"
 
 kotlinxSerializationVersion = "1.11.0"
 
+# Liquid glass UI (Kyant backdrop, same artifact as the Liquid Glass playground project)
+kyantBackdrop = "2.0.1"
+
 # Drive integration. Versions pinned from last verified knowledge; bump to latest stable before release.
 coroutines = "1.10.2"
 playServicesAuth = "21.4.0"
@@ -39,6 +42,9 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 
 #Compose Material 3 (version managed by the BOM)
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+
+#Liquid glass effects
+kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "kyantBackdrop" }
 
 #Compose icons (outlined line icons used by the design)
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }

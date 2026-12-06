@@ -1,12 +1,18 @@
 package app.notes.secret.cwp
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import app.notes.secret.cwp.drive.auth.DriveAuthManager
 import app.notes.secret.cwp.notes.NotesViewModel
+import app.notes.secret.cwp.settings.ThemeMode
 import app.notes.secret.cwp.ui.NotesApp
 
 class MainActivity : ComponentActivity() {
@@ -17,6 +23,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            // Keep status/navigation bar icons readable for the in-app theme (Light or Dark), not the system theme.
+            val mode by notesViewModel.settings.themeMode.collectAsState()
+            val dark = mode == ThemeMode.Dark
+            DisposableEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
             NotesApp(notesViewModel, driveAuth)
         }
     }

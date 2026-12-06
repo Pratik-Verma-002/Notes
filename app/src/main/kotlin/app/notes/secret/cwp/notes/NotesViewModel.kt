@@ -1,6 +1,10 @@
 package app.notes.secret.cwp.notes
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,6 +37,10 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     private val _filter = MutableStateFlow(HomeFilter.All)
     val filter: StateFlow<HomeFilter> = _filter.asStateFlow()
 
+    /** Folder chip selected on Home (null = "All"). */
+    private val _folderFilter = MutableStateFlow<String?>(null)
+    val folderFilter: StateFlow<String?> = _folderFilter.asStateFlow()
+
     /** Note open in the detail screen (by id, so the screen always shows the latest saved version). */
     private val _viewingId = MutableStateFlow<String?>(null)
     val viewingId: StateFlow<String?> = _viewingId.asStateFlow()
@@ -43,7 +51,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     private val _draftIsNew = MutableStateFlow(false)
     val draftIsNew: StateFlow<Boolean> = _draftIsNew.asStateFlow()
 
-    val visibleNotes: StateFlow<List<Note>> = combine(repo.notes, _query, _filter) { list, q, f ->
+    val visibleNotes: StateFlow<List<Note>> = combine(repo.notes, _query, _filter, _folderFilter) { list, q, f, folder ->
         val needle = q.trim()
         list.asSequence()
             .filter { it.deletedAt == null }
@@ -55,9 +63,14 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
                     HomeFilter.Archived -> it.archived
                 }
             }
+            .filter { folder == null || it.folder.equals(folder, ignoreCase = true) }
             .filter { needle.isEmpty() || it.title.contains(needle, true) || it.content.contains(needle, true) || it.tags.any { t -> t.contains(needle, true) } }
             .sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
             .toList()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val archivedNotes: StateFlow<List<Note>> = repo.notes.combine(_query) { list, _ ->
+        list.filter { it.deletedAt == null && it.archived }.sortedByDescending { it.updatedAt }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val favoriteNotes: StateFlow<List<Note>> = repo.notes.combine(_query) { list, _ ->
@@ -81,6 +94,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     // ---- list state ---------------------------------------------------------------------------------------------
     fun setQuery(q: String) { _query.value = q }
     fun setFilter(f: HomeFilter) { _filter.value = f }
+    fun setFolderFilter(folder: String?) { _folderFilter.value = folder }
     fun addFolder(name: String) = settings.addFolder(name)
 
     // ---- detail -------------------------------------------------------------------------------------------------
@@ -150,6 +164,50 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun attachmentFile(a: Attachment): File = attachmentStore.file(a)
+
+    // ---- profile photo --------------------------------------------------------------------------------------------
+    fun profileFile(name: String): File = File(getApplication<Application>().filesDir, "profile/$name")
+
+    fun setProfilePhoto(uri: Uri) {
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) { runCatching { importProfilePhoto(uri) }.getOrNull() } ?: return@launch
+            val old = settings.profile.value.photoName
+            settings.setPhotoName(name)
+            if (old != null) withContext(Dispatchers.IO) { profileFile(old).delete() }
+        }
+    }
+
+    fun removeProfilePhoto() {
+        val old = settings.profile.value.photoName ?: return
+        settings.setPhotoName(null)
+        viewModelScope.launch { withContext(Dispatchers.IO) { profileFile(old).delete() } }
+    }
+
+    /** Downscales, fixes EXIF rotation and centre-crops to a square so the photo fits any avatar shape. */
+    private fun importProfilePhoto(uri: Uri): String? {
+        val resolver = getApplication<Application>().contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 768 && bounds.outHeight / (sample * 2) >= 768) sample *= 2
+        var bmp: Bitmap = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val orientation = resolver.openInputStream(uri)?.use {
+            runCatching { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }.getOrDefault(1)
+        } ?: 1
+        val degrees = when (orientation) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+        if (degrees != 0f) {
+            val m = Matrix().apply { postRotate(degrees) }
+            bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        }
+        val side = minOf(bmp.width, bmp.height)
+        val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+        val dir = File(getApplication<Application>().filesDir, "profile").apply { mkdirs() }
+        val name = "photo_${System.currentTimeMillis()}.jpg"
+        File(dir, name).outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        return name
+    }
 
     private fun commit(d: Note) {
         viewModelScope.launch {

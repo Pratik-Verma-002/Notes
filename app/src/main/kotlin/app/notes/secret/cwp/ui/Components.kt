@@ -7,23 +7,35 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -35,10 +47,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.notes.secret.cwp.R
 import app.notes.secret.cwp.notes.Attachment
 import app.notes.secret.cwp.notes.CHECK_OFF
 import app.notes.secret.cwp.notes.CHECK_ON
 import app.notes.secret.cwp.notes.Note
+import app.notes.secret.cwp.notes.NotesViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -48,10 +62,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// ---- small building blocks --------------------------------------------------------------------------------------
+// ---- avatar / logos / icons -------------------------------------------------------------------------------------
 
+/** Round avatar: the user's photo when set, otherwise the first letter of their name. */
 @Composable
-fun Avatar(name: String, size: Dp, modifier: Modifier = Modifier) {
+fun Avatar(name: String, size: Dp, modifier: Modifier = Modifier, photo: File? = null) {
     Box(
         modifier = modifier
             .size(size)
@@ -59,41 +74,110 @@ fun Avatar(name: String, size: Dp, modifier: Modifier = Modifier) {
             .background(Brush.linearGradient(listOf(Color(0xFF6FB1FF), BrandBlue))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = name.trim().take(1).uppercase().ifEmpty { "U" },
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.42f).sp,
-        )
+        if (photo != null) {
+            AttachmentImage(photo, Modifier.fillMaxSize(), maxPx = 512)
+        } else {
+            Text(
+                text = name.trim().take(1).uppercase().ifEmpty { "U" },
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.42f).sp,
+            )
+        }
     }
 }
 
-/** Simplified Google Drive mark: green, blue and yellow wedges of a triangle. */
+@Composable
+fun rememberProfilePhoto(vm: NotesViewModel): File? {
+    val profile by vm.settings.profile.collectAsState()
+    return profile.photoName?.let { vm.profileFile(it) }
+}
+
+/** The Google Drive mark supplied with the project. */
 @Composable
 fun DriveLogo(modifier: Modifier = Modifier.size(28.dp)) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        fun p(x: Float, y: Float) = Offset(x * w, y * h)
-        fun wedge(a: Offset, b: Offset, c: Offset, color: Color) {
-            val path = Path().apply { moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(c.x, c.y); close() }
-            drawPath(path, color)
+    Image(painter = painterResource(id = R.drawable.drive_logo), contentDescription = "Google Drive", modifier = modifier)
+}
+
+private val FolderPalette = listOf(
+    listOf(Color(0xFF5B9BFF), Color(0xFF1B5FEA)),
+    listOf(Color(0xFFFFD04D), Color(0xFFFFA000)),
+    listOf(Color(0xFFFF8AC0), Color(0xFFE5368B)),
+    listOf(Color(0xFF5BE3B5), Color(0xFF14A97A)),
+    listOf(Color(0xFFB48CFF), Color(0xFF6E3FE0)),
+    listOf(Color(0xFFFF9E6B), Color(0xFFE8552B)),
+    listOf(Color(0xFF6FD6FF), Color(0xFF0C8CE0)),
+)
+
+private fun folderGlyph(name: String): ImageVector = when (name.trim().lowercase()) {
+    "personal" -> Icons.Filled.Person
+    "work" -> Icons.Filled.Work
+    "ideas" -> Icons.Filled.Lightbulb
+    "travel" -> Icons.Filled.Flight
+    "shopping" -> Icons.Filled.ShoppingCart
+    "health" -> Icons.Filled.Favorite
+    "study", "school" -> Icons.Filled.School
+    "finance", "money" -> Icons.Filled.AccountBalanceWallet
+    else -> Icons.Filled.Folder
+}
+
+/** Gradient tile with a glyph that fits the folder name; colour is stable per name. */
+@Composable
+fun FolderIcon(name: String, size: Dp = 48.dp, modifier: Modifier = Modifier) {
+    val colors = FolderPalette[(name.trim().lowercase().hashCode() and Int.MAX_VALUE) % FolderPalette.size]
+    Box(
+        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(Brush.linearGradient(colors)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.align(Alignment.TopStart).offset(x = -(size * 0.15f), y = -(size * 0.2f))
+                .size(size * 0.7f).background(Color.White.copy(alpha = 0.18f), CircleShape)
+        )
+        Icon(folderGlyph(name), contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
+    }
+}
+
+// ---- generic building blocks ------------------------------------------------------------------------------------
+
+@Composable
+fun ScreenHeader(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    centered: Boolean = false,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 6.dp).height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground) }
+        } else {
+            Spacer(Modifier.width(8.dp))
         }
-        val top = p(0.5f, 0.10f)
-        wedge(top, p(0.04f, 0.84f), p(0.35f, 0.84f), Color(0xFF0F9D58))
-        wedge(top, p(0.35f, 0.84f), p(0.65f, 0.84f), Color(0xFF4285F4))
-        wedge(top, p(0.65f, 0.84f), p(0.96f, 0.84f), Color(0xFFFFCD40))
+        Text(
+            title,
+            fontSize = if (onBack == null) 28.sp else 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f).padding(start = if (centered) 0.dp else 8.dp),
+            textAlign = if (centered) androidx.compose.ui.text.style.TextAlign.Center else null,
+        )
+        trailing()
+        if (centered && onBack != null) Spacer(Modifier.width(0.dp))
     }
 }
 
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .softShadow(shape)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
         content = content,
     )
 }
@@ -104,14 +188,12 @@ fun Pill(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    selectedColor: Color = BrandBlue,
 ) {
     val shape = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(if (selected) selectedColor else MaterialTheme.colorScheme.surface)
-            .border(1.dp, if (selected) selectedColor else MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
@@ -123,6 +205,38 @@ fun Pill(
             fontWeight = FontWeight.Medium,
         )
     }
+}
+
+/** Soft grey rounded search box used on Home and Settings. */
+@Composable
+fun SoftSearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        placeholder = { Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+            unfocusedBorderColor = Color.Transparent,
+        ),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+fun EmptyState(text: String, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 32.dp), contentAlignment = Alignment.Center) {
+        Text(text = text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+    }
+}
+
+@Composable
+fun ChevronRight() {
+    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
 }
 
 // ---- attachments / images ---------------------------------------------------------------------------------------
@@ -150,6 +264,7 @@ fun AttachmentImage(file: File, modifier: Modifier = Modifier, maxPx: Int = 1024
 }
 
 fun formatSize(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> String.format(Locale.US, "%.1f GB", bytes / 1_000_000_000.0)
     bytes >= 1_000_000 -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
     bytes >= 1_000 -> "${bytes / 1_000} KB"
     else -> "$bytes B"
@@ -169,10 +284,21 @@ fun formatNoteDate(ms: Long, withTime: Boolean = true): String {
     }
 }
 
-fun greetingFor(hour: Int): String = when {
-    hour < 12 -> "Good morning!"
-    hour < 17 -> "Good afternoon!"
-    else -> "Good evening!"
+/** "Apr 26, 2025 • 2:30 PM" (always the full date, as in Note Details). */
+fun formatAbsolute(ms: Long): String =
+    Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("MMM d, yyyy \u2022 h:mm a", Locale.getDefault()))
+
+fun relativeTime(ms: Long, now: Long = System.currentTimeMillis()): String {
+    val minutes = ((now - ms).coerceAtLeast(0L)) / 60_000L
+    return when {
+        minutes < 1 -> "Just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 120 -> "1 hour ago"
+        minutes < 60 * 24 -> "${minutes / 60} hours ago"
+        minutes < 60 * 48 -> "Yesterday"
+        else -> formatNoteDate(ms, withTime = false)
+    }
 }
 
 // ---- note text markup (**bold**, *italic*, __underline__, checklist lines) --------------------------------------
@@ -205,7 +331,7 @@ fun markupToAnnotated(line: String): AnnotatedString = buildAnnotatedString {
     flush()
 }
 
-/** Text for list cards and sharing: markers removed, checklist boxes kept. */
+/** Text for list cards and sharing: markers removed, bullets and checklist boxes kept. */
 fun plainText(content: String): String =
     content.replace("**", "").replace("__", "").replace("*", "")
 
@@ -229,89 +355,82 @@ fun MarkupContent(content: String, onToggleLine: (Int) -> Unit, modifier: Modifi
                     Text(
                         text = markupToAnnotated(line.drop(CHECK_ON.length)),
                         modifier = Modifier.padding(start = 10.dp),
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 line.isBlank() -> Spacer(Modifier.height(6.dp))
-                else -> Text(markupToAnnotated(line), fontSize = 15.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                else -> Text(markupToAnnotated(line), fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
 }
 
-// ---- note card --------------------------------------------------------------------------------------------------
+// ---- note card (Home grid) --------------------------------------------------------------------------------------
 
 @Composable
 fun NoteCard(
     note: Note,
     thumbnail: File?,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    Row(
+    val shape = RoundedCornerShape(18.dp)
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .softShadow(shape)
             .clip(shape)
             .background(noteContainerColor(note.colorIndex))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), shape)
-            .clickable(onClick = onClick)
-            .padding(16.dp),
-        verticalAlignment = Alignment.Top,
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
+            .clickable(onClick = onClick),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = if (note.pinned) Icons.Outlined.PushPin else Icons.Outlined.Description,
-                    contentDescription = null,
-                    tint = if (note.pinned) Color(0xFFF59E0B) else BrandBlue,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = note.title.ifBlank { "Untitled" },
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 8.dp).weight(1f),
-                )
-                if (note.favorite) {
-                    Icon(Icons.Filled.Star, contentDescription = "Favorite", tint = BrandAmber, modifier = Modifier.size(20.dp))
-                }
-            }
+        if (thumbnail != null) {
+            AttachmentImage(file = thumbnail, modifier = Modifier.fillMaxWidth().height(150.dp), maxPx = 720)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (thumbnail != null) Modifier.background(MaterialTheme.colorScheme.surfaceVariant) else Modifier)
+                .padding(14.dp),
+        ) {
+            Text(
+                text = note.title.ifBlank { "Untitled" },
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             if (note.content.isNotBlank()) {
                 Text(
                     text = plainText(note.content),
                     fontSize = 14.sp,
-                    maxLines = 3,
+                    lineHeight = 20.sp,
+                    maxLines = if (thumbnail != null) 2 else 4,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            Text(
-                text = formatNoteDate(note.updatedAt),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                Text(
+                    text = relativeTime(note.updatedAt),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp).weight(1f),
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = if (note.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    contentDescription = if (note.pinned) "Unpin" else "Pin",
+                    tint = if (note.pinned) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp).clip(CircleShape).clickable(onClick = onTogglePin),
+                )
+            }
         }
-        if (thumbnail != null) {
-            AttachmentImage(
-                file = thumbnail,
-                modifier = Modifier.padding(start = 12.dp).size(68.dp).clip(RoundedCornerShape(14.dp)),
-                maxPx = 256,
-            )
-        }
-    }
-}
-
-@Composable
-fun EmptyState(text: String, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 32.dp), contentAlignment = Alignment.Center) {
-        Text(text = text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
     }
 }
 
