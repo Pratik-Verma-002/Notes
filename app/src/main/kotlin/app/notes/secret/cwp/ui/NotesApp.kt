@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -83,6 +84,7 @@ private fun OverlayHost(
     Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         when {
             key == "drive" -> DriveScreen(auth, onClose)
+            key == "fingerprint" -> FingerprintScreen(onClose)
             key == "profile" -> ProfileScreen(
                 vm = vm,
                 onBack = onClose,
@@ -157,7 +159,7 @@ private fun MainShell(
             "folders" -> onTab(Tab.Folders)
             "favorites" -> onTab(Tab.Favorites)
             "settings" -> onTab(Tab.More)
-            "archive", "trash", "drive", "profile", "help", "about" -> onOpen(key)
+            "archive", "trash", "fingerprint", "drive", "profile", "help", "about" -> onOpen(key)
             "switch", "logout" -> toast(NO_ACCOUNT)
         }
     }
@@ -238,6 +240,7 @@ private fun DrawerContent(vm: NotesViewModel, selected: String, onNavigate: (Str
                 DrawerItem("favorites", "Favorites", Icons.Outlined.StarBorder, selected, onNavigate)
                 DrawerItem("archive", "Archive", Icons.Outlined.Archive, selected, onNavigate)
                 DrawerItem("trash", "Trash", Icons.Outlined.Delete, selected, onNavigate)
+                DrawerItem("fingerprint", "Fingerprint", Icons.Outlined.Fingerprint, selected, onNavigate)
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 DrawerItem("drive", "Cloud & Backup", Icons.Outlined.Cloud, selected, onNavigate)
                 DrawerItem("settings", "Settings", Icons.Outlined.Settings, selected, onNavigate)

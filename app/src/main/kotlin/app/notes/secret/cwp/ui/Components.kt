@@ -368,6 +368,7 @@ fun MarkupContent(content: String, onToggleLine: (Int) -> Unit, modifier: Modifi
 
 // ---- note card (Home grid) --------------------------------------------------------------------------------------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NoteCard(
     note: Note,
@@ -375,6 +376,7 @@ fun NoteCard(
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(18.dp)
     Column(
@@ -384,7 +386,7 @@ fun NoteCard(
             .clip(shape)
             .background(noteContainerColor(note.colorIndex))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         if (thumbnail != null) {
             AttachmentImage(file = thumbnail, modifier = Modifier.fillMaxWidth().height(150.dp), maxPx = 720)

@@ -32,6 +32,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import app.notes.secret.cwp.notes.isBuiltInFolder
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -233,11 +236,16 @@ private fun <T> ChoiceDialog(title: String, options: List<T>, selected: T, label
 
 // ---- Folders tab ------------------------------------------------------------------------------------------------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FoldersScreen(vm: NotesViewModel, onOpenFolder: (String) -> Unit) {
     val folders by vm.folders.collectAsState()
     val notes by vm.allNotes.collectAsState()
     var adding by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    val haptic = LocalHapticFeedback.current
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -258,18 +266,59 @@ fun FoldersScreen(vm: NotesViewModel, onOpenFolder: (String) -> Unit) {
         items(folders, key = { it }) { f ->
             val inFolder = notes.filter { it.deletedAt == null && it.folder.equals(f, ignoreCase = true) }
             val shape = RoundedCornerShape(22.dp)
-            Column(
-                modifier = Modifier.fillMaxWidth().softShadow(shape).clip(shape).background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).clickable { onOpenFolder(f) }.padding(16.dp),
-            ) {
-                FolderIcon(f, 52.dp)
-                Text(f, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 14.dp), maxLines = 1)
-                Text(if (inFolder.size == 1) "1 note" else "${inFolder.size} notes", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box {
+                Column(
+                    modifier = Modifier.fillMaxWidth().softShadow(shape).clip(shape).background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                        .combinedClickable(
+                            onClick = { onOpenFolder(f) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuFor = f
+                            },
+                        ).padding(16.dp),
+                ) {
+                    FolderIcon(f, 52.dp)
+                    Text(f, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 14.dp), maxLines = 1)
+                    Text(if (inFolder.size == 1) "1 note" else "${inFolder.size} notes", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FolderContextMenu(
+                    folder = f,
+                    builtIn = isBuiltInFolder(f),
+                    expanded = menuFor == f,
+                    onDismiss = { menuFor = null },
+                    onOpen = { onOpenFolder(f) },
+                    onRename = { renaming = f },
+                    onDelete = { deleting = f },
+                )
             }
         }
     }
     if (adding) {
         NewFolderDialog(existing = folders, onDismiss = { adding = false }, onCreate = { vm.addFolder(it); adding = false })
+    }
+    renaming?.let { old ->
+        NewFolderDialog(
+            existing = folders.filterNot { it.equals(old, ignoreCase = true) },
+            onDismiss = { renaming = null },
+            onCreate = { vm.renameFolder(old, it); renaming = null },
+            title = "Rename folder",
+            subtitle = "Notes inside keep working as before",
+            confirmText = "Save",
+            initial = old,
+        )
+    }
+    deleting?.let { name ->
+        val count = notes.count { it.deletedAt == null && it.folder.equals(name, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete \"$name\"?") },
+            text = { Text(if (count == 0) "This folder is empty." else "$count ${if (count == 1) "note" else "notes"} will be moved to Personal. No notes are deleted.") },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteFolder(name); deleting = null }) { Text("Delete folder", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
     }
 }
 

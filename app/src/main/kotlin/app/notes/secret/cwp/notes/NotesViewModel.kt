@@ -82,10 +82,10 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val folders: StateFlow<List<String>> = combine(repo.notes, settings.customFolders) { notes, custom ->
-        (listOf(DEFAULT_FOLDER, "Work") + custom + notes.map { it.folder })
+        (BUILT_IN_FOLDERS + custom + notes.map { it.folder })
             .filter { it.isNotBlank() }
             .distinctBy { it.lowercase() }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, listOf(DEFAULT_FOLDER, "Work"))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, BUILT_IN_FOLDERS)
 
     init {
         viewModelScope.launch { repo.load() }
@@ -96,6 +96,23 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     fun setFilter(f: HomeFilter) { _filter.value = f }
     fun setFolderFilter(folder: String?) { _folderFilter.value = folder }
     fun addFolder(name: String) = settings.addFolder(name)
+
+    /** Renames a custom folder and moves every note in it. Built-in folders are left alone. */
+    fun renameFolder(old: String, new: String) {
+        val n = new.trim()
+        if (n.isEmpty() || isBuiltInFolder(old)) return
+        settings.renameFolder(old, n)
+        viewModelScope.launch { repo.mutate { list -> list.map { if (it.folder.equals(old, true)) it.copy(folder = n) else it } } }
+        if (_folderFilter.value.equals(old, ignoreCase = true)) _folderFilter.value = n
+    }
+
+    /** Deletes a custom folder; its notes are moved to Personal, never deleted. */
+    fun deleteFolder(name: String) {
+        if (isBuiltInFolder(name)) return
+        settings.removeFolder(name)
+        viewModelScope.launch { repo.mutate { list -> list.map { if (it.folder.equals(name, true)) it.copy(folder = DEFAULT_FOLDER) else it } } }
+        if (_folderFilter.value.equals(name, ignoreCase = true)) _folderFilter.value = null
+    }
 
     // ---- detail -------------------------------------------------------------------------------------------------
     fun openDetail(note: Note) { _viewingId.value = note.id }

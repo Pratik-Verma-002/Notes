@@ -42,6 +42,9 @@ class NotesRepository(private val file: File) {
         update { list -> list.filterNot { it.id == id } }
     }
 
+    /** Applies a change to every note in one atomic write (used for folder rename/delete). */
+    suspend fun mutate(transform: (List<Note>) -> List<Note>) = update(transform)
+
     private suspend fun update(transform: (List<Note>) -> List<Note>) {
         withContext(Dispatchers.IO) {
             mutex.withLock {

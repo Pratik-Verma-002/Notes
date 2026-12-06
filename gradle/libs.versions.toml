@@ -43,6 +43,10 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 #Compose Material 3 (version managed by the BOM)
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 
+#Fingerprint (BiometricPrompt). Fragment is pinned newer than biometric's own dependency so it works with current activity/lifecycle.
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version = "1.1.0" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version = "1.8.5" }
+
 #Liquid glass effects
 kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "kyantBackdrop" }
 

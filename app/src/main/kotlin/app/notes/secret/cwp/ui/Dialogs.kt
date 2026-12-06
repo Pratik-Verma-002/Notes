@@ -45,8 +45,16 @@ private fun DialogButtons(confirmText: String, enabled: Boolean, onDismiss: () -
 
 /** New folder: live icon preview (colour and glyph follow the typed name), length limit and duplicate check. */
 @Composable
-fun NewFolderDialog(existing: List<String>, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
+fun NewFolderDialog(
+    existing: List<String>,
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit,
+    title: String = "New folder",
+    subtitle: String = "Organize your notes into folders",
+    confirmText: String = "Create folder",
+    initial: String = "",
+) {
+    var name by remember { mutableStateOf(initial) }
     val trimmed = name.trim()
     val duplicate = trimmed.isNotEmpty() && existing.any { it.equals(trimmed, ignoreCase = true) }
     val canCreate = trimmed.isNotEmpty() && !duplicate
@@ -60,8 +68,8 @@ fun NewFolderDialog(existing: List<String>, onDismiss: () -> Unit, onCreate: (St
         Row(verticalAlignment = Alignment.CenterVertically) {
             FolderIcon(trimmed.ifEmpty { "Folder" }, 58.dp)
             Column(modifier = Modifier.padding(start = 16.dp)) {
-                Text("New folder", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Organize your notes into folders", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         OutlinedTextField(
@@ -81,7 +89,7 @@ fun NewFolderDialog(existing: List<String>, onDismiss: () -> Unit, onCreate: (St
             keyboardActions = KeyboardActions(onDone = { if (canCreate) onCreate(trimmed) }),
             modifier = Modifier.fillMaxWidth().padding(top = 20.dp).focusRequester(focus),
         )
-        DialogButtons("Create folder", canCreate, onDismiss) { onCreate(trimmed) }
+        DialogButtons(confirmText, canCreate, onDismiss) { onCreate(trimmed) }
     }
 }
 

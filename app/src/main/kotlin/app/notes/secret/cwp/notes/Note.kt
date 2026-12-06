@@ -4,6 +4,10 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 const val DEFAULT_FOLDER = "Personal"
+
+/** These two always exist and cannot be renamed or deleted. */
+val BUILT_IN_FOLDERS = listOf(DEFAULT_FOLDER, "Work")
+fun isBuiltInFolder(name: String) = BUILT_IN_FOLDERS.any { it.equals(name, ignoreCase = true) }
 const val CHECK_OFF = "\u2610 "
 const val CHECK_ON = "\u2611 "
 

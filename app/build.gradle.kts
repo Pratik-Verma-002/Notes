@@ -111,6 +111,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.kyant.backdrop)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
 
 //    Compose navigation
     implementation(libs.androidx.navigation.compose)

@@ -87,6 +87,21 @@ class AppSettings(context: Context) {
         prefs.edit().putStringSet("folders", next.toSet()).apply()
     }
 
+    fun removeFolder(name: String) {
+        val next = _customFolders.value.filterNot { it.equals(name, ignoreCase = true) }
+        _customFolders.value = next
+        prefs.edit().putStringSet("folders", next.toSet()).apply()
+    }
+
+    fun renameFolder(old: String, new: String) {
+        val n = new.trim()
+        if (n.isEmpty()) return
+        val next = (_customFolders.value.filterNot { it.equals(old, ignoreCase = true) } + n)
+            .distinctBy { it.lowercase() }.sorted()
+        _customFolders.value = next
+        prefs.edit().putStringSet("folders", next.toSet()).apply()
+    }
+
     private fun publish(p: UserProfile) {
         _profile.value = p
         _userName.value = p.name

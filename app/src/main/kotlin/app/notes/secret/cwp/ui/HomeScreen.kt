@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -23,6 +25,10 @@ import app.notes.secret.cwp.notes.NotesViewModel
 /** Two-column masonry grid. Notes with an image take the full width, like the "Beautiful Nature" card in the design. */
 @Composable
 fun NotesGrid(vm: NotesViewModel, notes: List<Note>, emptyText: String, header: @Composable () -> Unit) {
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var confirmForever by remember { mutableStateOf<Note?>(null) }
+    val haptic = LocalHapticFeedback.current
+
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -39,14 +45,41 @@ fun NotesGrid(vm: NotesViewModel, notes: List<Note>, emptyText: String, header: 
                 key = { it.id },
                 span = { if (firstImage(it) != null) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane },
             ) { note ->
-                NoteCard(
-                    note = note,
-                    thumbnail = firstImage(note)?.let(vm::attachmentFile),
-                    onClick = { vm.openDetail(note) },
-                    onTogglePin = { if (note.deletedAt == null) vm.togglePin(note) },
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    NoteCard(
+                        note = note,
+                        thumbnail = firstImage(note)?.let(vm::attachmentFile),
+                        onClick = { vm.openDetail(note) },
+                        onTogglePin = { if (note.deletedAt == null) vm.togglePin(note) },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menuFor = note.id
+                        },
+                    )
+                    NoteContextMenu(
+                        note = note,
+                        expanded = menuFor == note.id,
+                        onDismiss = { menuFor = null },
+                        vm = vm,
+                        onDeleteForever = { confirmForever = note },
+                    )
+                }
             }
         }
+    }
+
+    confirmForever?.let { n ->
+        AlertDialog(
+            onDismissRequest = { confirmForever = null },
+            title = { Text("Delete forever?") },
+            text = { Text("\"${n.title.ifBlank { "Untitled" }}\" and its attachments will be permanently deleted. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteForever(n); confirmForever = null }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmForever = null }) { Text("Cancel") } },
+        )
     }
 }
 
