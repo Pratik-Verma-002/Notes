@@ -1,9 +1,11 @@
 package app.notes.secret.cwp.ui
 
+import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -16,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -38,6 +41,9 @@ data class GlassTab(val label: String, val icon: ImageVector, val selectedIcon: 
 /**
  * Capsule bottom navigation in Liquid Glass (Kyant backdrop). The whole bar refracts and blurs the screen behind it,
  * and a second glass capsule slides (with a spring and a little stretch while moving) to the selected tab.
+ *
+ * Window blur needs Android 12 (API 31). On Android 8-11 the bar falls back to a frosted translucent capsule with a
+ * hairline border, so the layout, sliding pill and behaviour stay identical.
  */
 @Composable
 fun GlassNavBar(
@@ -48,8 +54,11 @@ fun GlassNavBar(
     modifier: Modifier = Modifier,
 ) {
     val dark = isDarkColors
-    val barTint = if (dark) Color(0xFF0F1B45).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f)
+    val glass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val barTint = if (dark) Color(0xFF141414).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f)
+    val barFallback = if (dark) Color(0xFF1A1A1A).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.94f)
     val pillTint = if (dark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val hairline = MaterialTheme.colorScheme.outlineVariant
     val position by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
@@ -57,25 +66,42 @@ fun GlassNavBar(
     )
     val inset = 6.dp
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(68.dp)
-            .drawBackdrop(
+    val barSurface = if (glass) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { CircleShape },
+            effects = {
+                vibrancy()
+                blur(6f.dp.toPx())
+                lens(16f.dp.toPx(), 32f.dp.toPx())
+            },
+            highlight = { Highlight.Default },
+            onDrawSurface = { drawRect(barTint) },
+        )
+    } else {
+        Modifier.clip(CircleShape).background(barFallback).border(1.dp, hairline, CircleShape)
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().height(68.dp).then(barSurface)) {
+        val tabWidth = (maxWidth - inset * 2) / tabs.size
+        val tabWidthPx = with(LocalDensity.current) { tabWidth.toPx() }
+        val stretch = abs(selectedIndex - position).coerceAtMost(1.5f) * 0.16f
+
+        val pillSurface = if (glass) {
+            Modifier.drawBackdrop(
                 backdrop = backdrop,
                 shape = { CircleShape },
                 effects = {
                     vibrancy()
-                    blur(6f.dp.toPx())
-                    lens(16f.dp.toPx(), 32f.dp.toPx())
+                    blur(2f.dp.toPx())
+                    lens(10f.dp.toPx(), 20f.dp.toPx())
                 },
                 highlight = { Highlight.Default },
-                onDrawSurface = { drawRect(barTint) },
-            ),
-    ) {
-        val tabWidth = (maxWidth - inset * 2) / tabs.size
-        val tabWidthPx = with(LocalDensity.current) { tabWidth.toPx() }
-        val stretch = abs(selectedIndex - position).coerceAtMost(1.5f) * 0.16f
+                onDrawSurface = { drawRect(pillTint) },
+            )
+        } else {
+            Modifier.clip(CircleShape).background(pillTint)
+        }
 
         // Sliding glass capsule behind the selected tab.
         Box(
@@ -88,17 +114,7 @@ fun GlassNavBar(
                     scaleX = 1f + stretch
                     scaleY = 1f - stretch * 0.35f
                 }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { CircleShape },
-                    effects = {
-                        vibrancy()
-                        blur(2f.dp.toPx())
-                        lens(10f.dp.toPx(), 20f.dp.toPx())
-                    },
-                    highlight = { Highlight.Default },
-                    onDrawSurface = { drawRect(pillTint) },
-                )
+                .then(pillSurface)
         )
 
         Row(Modifier.padding(inset).fillMaxSize()) {

@@ -165,18 +165,14 @@ fun EditorScreen(vm: NotesViewModel) {
                 }
             }
 
-            TextField(
+            OutlinedTextField(
                 value = content,
                 onValueChange = ::setContent,
                 placeholder = { Text("Start writing your note here\u2026", fontSize = 16.sp) },
                 textStyle = MaterialTheme.typography.bodyLarge,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                minLines = 3,
+                shape = RoundedCornerShape(12.dp),
+                colors = fieldColors,
+                minLines = 6,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -260,20 +256,17 @@ fun EditorScreen(vm: NotesViewModel) {
         Button(
             onClick = { vm.closeEditor() },
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).height(54.dp).navigationBarsPadding(),
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).height(54.dp),
         ) { Text("Save Note", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
     }
 
     if (newFolder) {
-        TextInputDialog(
-            title = "New folder", label = "Folder name", confirmText = "Create",
+        NewFolderDialog(
+            existing = folders,
             onDismiss = { newFolder = false },
-            onConfirm = { name ->
-                val n = name.trim()
-                if (n.isNotEmpty()) {
-                    vm.addFolder(n)
-                    vm.changeDraft { it.copy(folder = n) }
-                }
+            onCreate = { n ->
+                vm.addFolder(n)
+                vm.changeDraft { it.copy(folder = n) }
                 newFolder = false
             },
         )
@@ -359,23 +352,4 @@ fun ToggleRow(icon: ImageVector, title: String, checked: Boolean, onChange: (Boo
         Text(title, modifier = Modifier.padding(start = 12.dp).weight(1f), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
         Switch(checked = checked, onCheckedChange = onChange)
     }
-}
-
-@Composable
-fun TextInputDialog(
-    title: String,
-    label: String,
-    confirmText: String,
-    initial: String = "",
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text(label) }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text(confirmText) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }

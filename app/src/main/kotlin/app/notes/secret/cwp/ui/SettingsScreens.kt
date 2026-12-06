@@ -269,7 +269,7 @@ fun FoldersScreen(vm: NotesViewModel, onOpenFolder: (String) -> Unit) {
         }
     }
     if (adding) {
-        TextInputDialog("New folder", "Folder name", "Create", onDismiss = { adding = false }, onConfirm = { vm.addFolder(it); adding = false })
+        NewFolderDialog(existing = folders, onDismiss = { adding = false }, onCreate = { vm.addFolder(it); adding = false })
     }
 }
 

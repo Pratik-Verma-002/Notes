@@ -47,13 +47,13 @@ tasks.matching { it.name in setOf("packageRelease", "bundleRelease", "signReleas
 android {
     namespace = "app.notes.secret.cwp"
     compileSdk {
-        // androidx.core 1.19 / lifecycle 2.11 require compileSdk 37+. targetSdk and minSdk stay unchanged.
+        // androidx.core 1.19 / lifecycle 2.11 require compileSdk 37+. targetSdk is unchanged; minSdk is 26 (Android 8.0+).
         version = release(version = 37)
     }
 
     defaultConfig {
         applicationId = "app.notes.secret.cwp"
-        minSdk = 31
+        minSdk = 26
         //noinspection OldTargetApi
         targetSdk = 36
         versionCode = 1
@@ -69,7 +69,7 @@ android {
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
-                // Signature schemes are left to AGP defaults (v2/v3 for minSdk 31).
+                // Signature schemes are left to AGP defaults (v2/v3 for minSdk 26).
             }
         }
     }

@@ -103,7 +103,7 @@ fun ProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(8.dp))
-            Avatar(profile.name, 150.dp, Modifier.border(4.dp, Color.White, CircleShape).softShadow(CircleShape), photo = photo)
+            Avatar(profile.name, 150.dp, Modifier.border(4.dp, MaterialTheme.colorScheme.background, CircleShape).softShadow(CircleShape), photo = photo)
             Text(profile.name, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(top = 14.dp), textAlign = TextAlign.Center)
             if (profile.email.isNotBlank()) Text(profile.email, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val role = listOf(profile.title, profile.company).filter { it.isNotBlank() }.joinToString(" \u2022 ")
