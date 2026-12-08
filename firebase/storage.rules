@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Chat media (images, video, audio, documents). Not used by the app yet; deployed now so uploads are private by default.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /chat_media/{chatId}/{allPaths=**} {
+      function members() {
+        return firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+      }
+      allow read: if request.auth != null && request.auth.uid in members();
+      allow write: if request.auth != null && request.auth.uid in members()
+                   && request.resource.size < 25 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*|video/.*|audio/.*|application/pdf|application/.*|text/.*');
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

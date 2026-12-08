@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Firebase config. The google-services plugin needs app/google-services.json; without it the app still builds and
+// shows a "Firebase is not configured" screen instead of crashing.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // ---- Release signing -------------------------------------------------------------------------------------
 // Credentials come only from environment variables (GitHub Actions Secrets). Nothing is hardcoded or committed.
 //   KEYSTORE_FILE      path to the decoded .jks (the workflow decodes KEYSTORE_BASE64 into the runner temp dir)
@@ -112,6 +118,10 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.kyant.backdrop)
     implementation(libs.androidx.biometric)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.fragment)
 
 //    Compose navigation

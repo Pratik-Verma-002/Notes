@@ -126,3 +126,9 @@ Without these variables, any task whose name contains "release" fails with a cle
 | `KEY_ALIAS does not exist` | Alias typo. Names in the keystore are printed in the log (run `keytool -list -keystore release-key.jks`) |
 | Build fails right after "verified" | Open the Gradle step; `--stacktrace` is on. Send the first `What went wrong` block |
 | `Release signing is not configured` (local) | Export the four variables, `KEYSTORE_FILE` must point to an existing file |
+
+
+## Accounts, Private Space and Private Chat
+Login/signup uses Firebase Authentication; the Private Space needs a fingerprint plus a 6-digit passcode; the chat uses
+Cloud Firestore. See [FIREBASE_SETUP.md](FIREBASE_SETUP.md) for the console steps, security rules (`firebase/`), data
+model, manual test plan and the list of features that are not built yet.

@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "106512639790",
+    "firebase_url": "https://notes-app-by-cwp-default-rtdb.firebaseio.com",
+    "project_id": "notes-app-by-cwp",
+    "storage_bucket": "notes-app-by-cwp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:106512639790:android:18258367189ea240f9bcbf",
+        "android_client_info": {
+          "package_name": "app.notes.secret.cwp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "106512639790-k2gqaf1d7ur4jjpqd8m9s6dipbso2mlg.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAIF1m0HG4ERNGZK_DhjL_ENco48RTdssQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "106512639790-k2gqaf1d7ur4jjpqd8m9s6dipbso2mlg.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

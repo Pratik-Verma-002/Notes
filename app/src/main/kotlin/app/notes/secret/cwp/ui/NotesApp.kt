@@ -1,7 +1,11 @@
 package app.notes.secret.cwp.ui
 
+import android.app.Application
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,20 +38,73 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.notes.secret.cwp.AppGraph
+import app.notes.secret.cwp.auth.Account
+import app.notes.secret.cwp.auth.AuthState
+import app.notes.secret.cwp.auth.AuthViewModel
 import app.notes.secret.cwp.drive.auth.DriveAuthManager
 import app.notes.secret.cwp.notes.NotesViewModel
+import app.notes.secret.cwp.privatespace.PinStore
+import app.notes.secret.cwp.settings.FontSize
+import app.notes.secret.cwp.settings.ThemeMode
+import app.notes.secret.cwp.ui.auth.AuthFlow
+import app.notes.secret.cwp.ui.chat.PrivateSpaceHost
+import app.notes.secret.cwp.ui.privatespace.PinFlowScreen
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
 private enum class Tab { Home, Folders, Favorites, More }
 
-private const val NO_ACCOUNT = "Sign-in isn't set up in this build yet."
-
-/** Root of the app: editor, note details, overlay screens, or the main shell (drawer + glass tab bar). */
+/** Keeps status/navigation bar icons readable for the in-app theme (Light or Dark), not the phone's system theme. */
 @Composable
-fun NotesApp(vm: NotesViewModel, auth: DriveAuthManager) {
+private fun ApplySystemBars(dark: Boolean) {
+    val activity = LocalContext.current.findActivity() as? ComponentActivity
+    DisposableEffect(activity, dark) {
+        val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        onDispose { }
+    }
+}
+
+/**
+ * Entry point. Signed out: welcome / login / signup. Signed in: the Notes app, with data kept per account
+ * (each account gets its own notes ViewModel and storage folder).
+ */
+@Composable
+fun NotesRoot(graph: AppGraph, driveAuth: DriveAuthManager) {
+    val authState by graph.auth.state.collectAsState()
+    val app = LocalContext.current.applicationContext as Application
+    // On launch: end the session if the account was deleted/disabled or its credentials expired (offline is ignored).
+    LaunchedEffect(Unit) { graph.auth.validateSession() }
+    when (val s = authState) {
+        is AuthState.SignedIn -> {
+            val vm: NotesViewModel = viewModel(
+                key = "notes-${s.account.uid}",
+                factory = viewModelFactory { initializer { NotesViewModel(app, s.account) } },
+            )
+            SignedInApp(vm, driveAuth, graph, s.account)
+        }
+        else -> {
+            ApplySystemBars(dark = false)
+            NotesTheme(ThemeMode.Light, FontSize.Medium) {
+                val authVm: AuthViewModel = viewModel(factory = viewModelFactory { initializer { AuthViewModel(graph.auth) } })
+                AuthFlow(authVm, firebaseConfigured = graph.auth.isConfigured)
+            }
+        }
+    }
+}
+
+/** Signed-in app: editor, note details, overlay screens, or the main shell (drawer + glass tab bar). */
+@Composable
+private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGraph, account: Account) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var confirmLogout by remember { mutableStateOf(false) }
     val draft by vm.draft.collectAsState()
     val viewingId by vm.viewingId.collectAsState()
     val themeMode by vm.settings.themeMode.collectAsState()
@@ -57,14 +114,48 @@ fun NotesApp(vm: NotesViewModel, auth: DriveAuthManager) {
     val tab = Tab.valueOf(tabName)
     val toast: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
 
+    // Lets the Activity save a half-typed note when the app is backgrounded.
+    DisposableEffect(vm) {
+        graph.persistDraft = { vm.persistDraft() }
+        onDispose { graph.persistDraft = null }
+    }
+    ApplySystemBars(dark = themeMode == ThemeMode.Dark)
+
     NotesTheme(themeMode, fontSize) {
         Box(modifier = Modifier.fillMaxSize().background(screenBrush())) {
             val currentOverlay = overlay
             when {
                 draft != null -> EditorScreen(vm)
                 viewingId != null -> DetailScreen(vm)
-                currentOverlay != null -> OverlayHost(currentOverlay, vm, auth, onClose = { overlay = null }, onOpen = { overlay = it }, toast = toast)
-                else -> MainShell(vm, auth, tab, onTab = { tabName = it.name }, onOpen = { overlay = it }, toast = toast)
+                currentOverlay != null -> OverlayHost(
+                    key = currentOverlay, vm = vm, auth = auth, graph = graph, account = account,
+                    // Leaving any overlay clears the Private Space session, so it always needs fingerprint + passcode again.
+                    onClose = { graph.privateSession.lock(); overlay = null },
+                    onOpen = { overlay = it },
+                    onChangePassword = {
+                        scope.launch {
+                            runCatching { graph.auth.sendPasswordReset(account.email) }
+                            toast("If this account has a password, a reset link was sent to ${account.email}")
+                        }
+                    },
+                    onLogout = { confirmLogout = true },
+                )
+                else -> MainShell(vm, auth, tab, onTab = { tabName = it.name }, onOpen = { overlay = it }, onLogoutRequest = { confirmLogout = true })
+            }
+            if (confirmLogout) {
+                AlertDialog(
+                    onDismissRequest = { confirmLogout = false },
+                    title = { Text("Log out?") },
+                    text = { Text("You'll need to sign in again. Your notes stay on this phone and are there when you come back.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmLogout = false
+                            graph.privateSession.lock()
+                            graph.auth.signOut()
+                        }) { Text("Log out", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
+                )
             }
         }
     }
@@ -75,16 +166,29 @@ private fun OverlayHost(
     key: String,
     vm: NotesViewModel,
     auth: DriveAuthManager,
+    graph: AppGraph,
+    account: Account,
     onClose: () -> Unit,
     onOpen: (String) -> Unit,
-    toast: (String) -> Unit,
+    onChangePassword: () -> Unit,
+    onLogout: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val pinStore = remember(account.uid) { PinStore(context, account.uid) }
     BackHandler(onBack = onClose)
     val notes by vm.allNotes.collectAsState()
     Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         when {
             key == "drive" -> DriveScreen(auth, onClose)
-            key == "fingerprint" -> FingerprintScreen(onClose)
+            key == "fingerprint" -> FingerprintScreen(
+                onBack = onClose,
+                onVerified = { graph.privateSession.markBiometricPassed(); onOpen("private_pin") },
+            )
+            key == "private_pin" -> PinFlowScreen(
+                store = pinStore, session = graph.privateSession, auth = graph.auth,
+                onUnlocked = { onOpen("private") }, onCancel = onClose,
+            )
+            key == "private" -> PrivateSpaceHost(graph = graph, account = account, pinStore = pinStore, onExit = onClose)
             key == "profile" -> ProfileScreen(
                 vm = vm,
                 onBack = onClose,
@@ -92,8 +196,8 @@ private fun OverlayHost(
                 onPrivacy = { onOpen("privacy") },
                 onDrive = { onOpen("drive") },
                 onHelp = { onOpen("help") },
-                onChangePassword = { toast(NO_ACCOUNT) },
-                onLogout = { toast(NO_ACCOUNT) },
+                onChangePassword = onChangePassword,
+                onLogout = onLogout,
             )
             key == "profile_edit" -> EditProfileScreen(vm, onClose = { onOpen("profile") })
             key == "privacy" -> PrivacyScreen(onClose)
@@ -136,7 +240,7 @@ private fun MainShell(
     tab: Tab,
     onTab: (Tab) -> Unit,
     onOpen: (String) -> Unit,
-    toast: (String) -> Unit,
+    onLogoutRequest: () -> Unit,
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -160,7 +264,7 @@ private fun MainShell(
             "favorites" -> onTab(Tab.Favorites)
             "settings" -> onTab(Tab.More)
             "archive", "trash", "fingerprint", "drive", "profile", "help", "about" -> onOpen(key)
-            "switch", "logout" -> toast(NO_ACCOUNT)
+            "switch", "logout" -> onLogoutRequest()
         }
     }
 

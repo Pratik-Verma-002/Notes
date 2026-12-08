@@ -8,6 +8,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.notes.secret.cwp.auth.Account
 import app.notes.secret.cwp.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,10 +24,25 @@ import java.io.File
 
 enum class HomeFilter(val label: String) { All("All"), Pinned("Pinned"), Favorites("Favorites"), Archived("Archived") }
 
-class NotesViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = NotesRepository(File(app.filesDir, "notes.json"))
-    private val attachmentStore = AttachmentStore(File(app.filesDir, "attachments"))
-    val settings = AppSettings(app)
+/** Notes, attachments, photos and settings live in `files/users/<uid>/`, so each account has its own data. */
+private fun prepareUserDir(app: Application, uid: String): File {
+    val dir = File(app.filesDir, "users/$uid").apply { mkdirs() }
+    val legacyNotes = File(app.filesDir, "notes.json")
+    val mine = File(dir, "notes.json")
+    if (legacyNotes.exists() && !mine.exists()) {
+        // The first account on a device that already had notes adopts them.
+        legacyNotes.renameTo(mine)
+        File(app.filesDir, "attachments").takeIf { it.exists() }?.renameTo(File(dir, "attachments"))
+        File(app.filesDir, "profile").takeIf { it.exists() }?.renameTo(File(dir, "profile"))
+    }
+    return dir
+}
+
+class NotesViewModel(app: Application, account: Account) : AndroidViewModel(app) {
+    private val userDir = prepareUserDir(app, account.uid)
+    private val repo = NotesRepository(File(userDir, "notes.json"))
+    private val attachmentStore = AttachmentStore(File(userDir, "attachments"))
+    val settings = AppSettings(app, account.uid).also { it.seedProfile(account.name, account.email) }
 
     /** Every note, including archived and trashed. Screens filter what they need. */
     val allNotes: StateFlow<List<Note>> = repo.notes
@@ -183,7 +199,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
     fun attachmentFile(a: Attachment): File = attachmentStore.file(a)
 
     // ---- profile photo --------------------------------------------------------------------------------------------
-    fun profileFile(name: String): File = File(getApplication<Application>().filesDir, "profile/$name")
+    fun profileFile(name: String): File = File(userDir, "profile/$name")
 
     fun setProfilePhoto(uri: Uri) {
         viewModelScope.launch {
@@ -220,7 +236,7 @@ class NotesViewModel(app: Application) : AndroidViewModel(app) {
         }
         val side = minOf(bmp.width, bmp.height)
         val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
-        val dir = File(getApplication<Application>().filesDir, "profile").apply { mkdirs() }
+        val dir = File(userDir, "profile").apply { mkdirs() }
         val name = "photo_${System.currentTimeMillis()}.jpg"
         File(dir, name).outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         return name

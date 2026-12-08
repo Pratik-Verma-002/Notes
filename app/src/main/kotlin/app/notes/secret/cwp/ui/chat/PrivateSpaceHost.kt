@@ -1,0 +1,157 @@
+package app.notes.secret.cwp.ui.chat
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.notes.secret.cwp.AppGraph
+import app.notes.secret.cwp.auth.Account
+import app.notes.secret.cwp.chat.ChatListViewModel
+import app.notes.secret.cwp.chat.ChatRepository
+import app.notes.secret.cwp.chat.ConversationViewModel
+import app.notes.secret.cwp.privatespace.PinStore
+import app.notes.secret.cwp.ui.ScreenHeader
+import app.notes.secret.cwp.ui.SectionCard
+import app.notes.secret.cwp.ui.glass.GlassButton
+import app.notes.secret.cwp.ui.glass.GlassButtonStyle
+import app.notes.secret.cwp.ui.privatespace.SecureWindow
+import kotlinx.coroutines.delay
+
+/**
+ * The Private Space: a separate app inside the app with its own back stack (routes: "home", "new", "settings",
+ * "chat:<chatId>:<otherUid>"). It only renders while [AppGraph.privateSession] is unlocked, it locks on inactivity,
+ * and every chat ViewModel lives in a store that is cleared when this screen leaves, so no message data is kept in
+ * memory after the session ends.
+ */
+@Composable
+fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onExit: () -> Unit) {
+    val session = graph.privateSession
+    val unlocked by session.unlocked.collectAsState()
+    SecureWindow()
+
+    LaunchedEffect(unlocked) { if (!unlocked) onExit() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            if (session.idleMs() > pinStore.timeoutMs) {
+                session.lock()
+                break
+            }
+        }
+    }
+    // Never draw private content while locked (also covers restored/deep-linked states).
+    if (!unlocked) return
+
+    val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+
+    val repo = remember(account.uid) { ChatRepository(account.uid) }
+    val listVm: ChatListViewModel = viewModel(
+        viewModelStoreOwner = owner, key = "chat-list",
+        factory = viewModelFactory { initializer { ChatListViewModel(repo, account.uid) } },
+    )
+
+    var stack by rememberSaveable { mutableStateOf("home") }
+    val routes = stack.split("|")
+    fun push(route: String) { stack = "$stack|$route" }
+    fun pop() { stack = routes.dropLast(1).joinToString("|").ifEmpty { "home" } }
+
+    BackHandler(enabled = routes.size > 1) { pop() }
+    BackHandler(enabled = routes.size == 1) { onExit() }
+
+    val route = routes.last()
+    Box(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                    session.touch()
+                }
+            }
+        },
+    ) {
+        when {
+            route == "home" -> ChatHomeScreen(
+                vm = listVm,
+                onOpenChat = { c -> push("chat:${c.id}:${c.otherUid}") },
+                onNewChat = { push("new") },
+                onSettings = { push("settings") },
+                onExitToNotes = onExit,
+            )
+            route == "new" -> NewChatScreen(
+                vm = listVm,
+                onBack = { pop() },
+                onOpenChat = { id, uid -> stack = "home|chat:$id:$uid" },
+            )
+            route == "settings" -> ChatSettingsScreen(pinStore = pinStore, onBack = { pop() }, onLockNow = onExit)
+            route.startsWith("chat:") -> {
+                val parts = route.split(":")
+                if (parts.size >= 3) {
+                    val chatId = parts[1]
+                    val otherUid = parts[2]
+                    val convVm: ConversationViewModel = viewModel(
+                        viewModelStoreOwner = owner, key = "chat-$chatId",
+                        factory = viewModelFactory { initializer { ConversationViewModel(repo, chatId, otherUid, account.uid) } },
+                    )
+                    ConversationScreen(vm = convVm, onBack = { pop() })
+                } else {
+                    LaunchedEffect(route) { pop() }
+                }
+            }
+            else -> LaunchedEffect(route) { pop() }
+        }
+    }
+}
+
+@Composable
+private fun ChatSettingsScreen(pinStore: PinStore, onBack: () -> Unit, onLockNow: () -> Unit) {
+    var timeout by remember { mutableLongStateOf(pinStore.timeoutMs) }
+    Column(modifier = Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState())) {
+        ScreenHeader("Chat settings", onBack = onBack)
+        Column(modifier = Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Auto-lock", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            SectionCard {
+                PinStore.TIMEOUT_CHOICES.forEach { (ms, label) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { timeout = ms; pinStore.timeoutMs = ms }.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = timeout == ms, onClick = { timeout = ms; pinStore.timeoutMs = ms })
+                        Text("After $label of inactivity", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+            }
+            Text("The Private Space also locks the moment the app goes to the background.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            GlassButton("Lock now and return to Notes", onClick = onLockNow, modifier = Modifier.fillMaxWidth(), style = GlassButtonStyle.Soft)
+
+            Text("How your chats are protected", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(top = 10.dp))
+            SectionCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("\u2022 Opening this space needs your fingerprint and your 6-digit passcode.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("\u2022 The passcode never leaves this phone and is never stored as text.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("\u2022 Messages are sent over an encrypted connection and stored in Firebase, readable only by the two people in the chat.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("\u2022 Messages are NOT end-to-end encrypted yet, so they are not hidden from the service provider.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}

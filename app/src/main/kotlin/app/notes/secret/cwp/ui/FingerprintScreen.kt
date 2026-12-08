@@ -59,11 +59,11 @@ private fun sensorState(context: Context): SensorState =
     }
 
 /**
- * White fingerprint page. It asks the system for the user's fingerprint (BiometricPrompt, BIOMETRIC_STRONG) and shows
- * a verified state on success. Leaving the page locks it again. The protected content is added in the next step.
+ * White fingerprint page. It asks the system for the user's fingerprint (BiometricPrompt, BIOMETRIC_STRONG). On success
+ * [onVerified] is called and the passcode step takes over. The app never sees fingerprint data, only the system's yes/no.
  */
 @Composable
-fun FingerprintScreen(onBack: () -> Unit) {
+fun FingerprintScreen(onBack: () -> Unit, onVerified: () -> Unit) {
     val context = LocalContext.current
     val activity = remember { context.findFragmentActivity() }
     var sensor by remember { mutableStateOf(sensorState(context)) }
@@ -90,6 +90,7 @@ fun FingerprintScreen(onBack: () -> Unit) {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 unlocked = true
                 message = null
+                onVerified()
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {

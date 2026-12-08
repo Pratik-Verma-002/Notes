@@ -24,8 +24,8 @@ data class UserProfile(
 )
 
 /** Small app preferences. None of this is a credential; it is display/profile data stored on the device only. */
-class AppSettings(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+class AppSettings(context: Context, uid: String) {
+    private val prefs = openPrefs(context.applicationContext, uid)
 
     private val _themeMode = MutableStateFlow(readEnum("theme", ThemeMode.Light))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -102,6 +102,14 @@ class AppSettings(context: Context) {
         prefs.edit().putStringSet("folders", next.toSet()).apply()
     }
 
+    /** First sign-in: fill the profile card from the Firebase account (name, email). */
+    fun seedProfile(name: String, email: String) {
+        val p = _profile.value
+        if ((p.name == "User" || p.name.isBlank()) && p.email.isBlank() && (name.isNotBlank() || email.isNotBlank())) {
+            updateProfile(p.copy(name = name.ifBlank { p.name }, email = email))
+        }
+    }
+
     private fun publish(p: UserProfile) {
         _profile.value = p
         _userName.value = p.name
@@ -125,6 +133,32 @@ class AppSettings(context: Context) {
             photoName = prefs.getString("photo", null),
             memberSince = since,
         )
+    }
+
+    private companion object {
+        /** Preferences are kept per account. The first account on a device adopts the settings from before accounts existed. */
+        fun openPrefs(context: Context, uid: String): android.content.SharedPreferences {
+            val mine = context.getSharedPreferences("app_settings_$uid", Context.MODE_PRIVATE)
+            if (mine.all.isEmpty()) {
+                val legacy = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                if (legacy.all.isNotEmpty()) {
+                    val e = mine.edit()
+                    for ((k, v) in legacy.all) {
+                        when (v) {
+                            is String -> e.putString(k, v)
+                            is Boolean -> e.putBoolean(k, v)
+                            is Long -> e.putLong(k, v)
+                            is Int -> e.putInt(k, v)
+                            is Float -> e.putFloat(k, v)
+                            is Set<*> -> e.putStringSet(k, v.filterIsInstance<String>().toSet())
+                        }
+                    }
+                    e.apply()
+                    legacy.edit().clear().apply()
+                }
+            }
+            return mine
+        }
     }
 
     private inline fun <reified E : Enum<E>> readEnum(key: String, default: E): E =
