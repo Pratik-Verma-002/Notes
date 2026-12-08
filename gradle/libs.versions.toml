@@ -20,7 +20,6 @@ kotlinxSerializationVersion = "1.11.0"
 # Firebase (BoM keeps every Firebase library on a matching version)
 firebaseBom = "35.2.0"
 googleServices = "4.5.0"
-lifecycleViewmodelCompose = "2.11.0"
 
 # Liquid glass UI (Kyant backdrop, same artifact as the Liquid Glass playground project)
 kyantBackdrop = "2.0.1"
@@ -52,7 +51,6 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
-androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycleViewmodelCompose" }
 
 #Fingerprint (BiometricPrompt). Fragment is pinned newer than biometric's own dependency so it works with current activity/lifecycle.
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version = "1.1.0" }
