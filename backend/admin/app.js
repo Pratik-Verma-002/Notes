@@ -4,7 +4,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, getIdTokenResult } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, collection, query, orderBy, limit, getDocs, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js';
 import { firebaseConfig } from './firebase-config.js';
 import { renderPreview, DEVICES } from './preview.js';
 
@@ -15,8 +14,37 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
 const db = getFirestore(fbApp);
-const functions = getFunctions(fbApp, 'us-central1');
-const callFn = async (name, data) => (await httpsCallable(functions, name)(data)).data;
+
+// Vercel Backend URL
+const API_BASE_URL = 'https://notes-functions.vercel.app';
+
+// API request helper
+const callFn = async (name, data) => {
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error('Please sign in first.');
+  }
+
+  const token = await user.getIdToken();
+
+  const response = await fetch(`${API_BASE_URL}/api/${name}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify(data)
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || result.message || 'API request failed');
+  }
+
+  return result.data ?? result;
+};
 
 // ---------------------------------------------------------------- tiny DOM helper (no innerHTML with data) ----
 function h(tag, attrs = {}, ...kids) {
