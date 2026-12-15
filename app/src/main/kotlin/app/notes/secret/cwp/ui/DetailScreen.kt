@@ -38,6 +38,7 @@ fun DetailScreen(vm: NotesViewModel) {
     val notes by vm.allNotes.collectAsState()
     val note = notes.firstOrNull { it.id == id }
     val context = LocalContext.current
+    val sharing = LocalUiConfig.current.flags.sharing
     var menu by remember { mutableStateOf(false) }
     var confirmForever by remember { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
@@ -149,7 +150,7 @@ fun DetailScreen(vm: NotesViewModel) {
                 ActionPill("Delete forever", Icons.Outlined.DeleteForever, MaterialTheme.colorScheme.error.copy(alpha = 0.12f), MaterialTheme.colorScheme.error, Modifier.weight(1f)) { confirmForever = true }
             } else {
                 ActionPill("Edit", Icons.Outlined.Edit, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primary, Modifier.weight(1f)) { vm.editNote(note) }
-                ActionPill("Share", Icons.Outlined.Share, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f)) { share() }
+                if (sharing) ActionPill("Share", Icons.Outlined.Share, MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f)) { share() }
                 ActionPill("Delete", Icons.Filled.Delete, MaterialTheme.colorScheme.error.copy(alpha = 0.12f), MaterialTheme.colorScheme.error, Modifier.weight(1f)) { vm.moveToTrash(note); vm.closeDetail() }
             }
         }

@@ -1,0 +1,10 @@
+{
+  "firestore": { "rules": "firebase/firestore.rules" },
+  "storage": { "rules": "firebase/storage.rules" },
+  "functions": [ { "source": "backend/functions", "codebase": "default", "ignore": ["node_modules", "*.test.js"] } ],
+  "hosting": {
+    "public": "backend/admin",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [ { "source": "**", "headers": [ { "key": "Cache-Control", "value": "no-cache" } ] } ]
+  }
+}

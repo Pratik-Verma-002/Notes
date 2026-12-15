@@ -24,3 +24,8 @@ local.properties
 keystore.properties
 keystore-base64*
 signing/
+
+# Firebase admin credentials must never be committed
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+backend/functions/node_modules/

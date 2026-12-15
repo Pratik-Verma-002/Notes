@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,16 +27,17 @@ import app.notes.secret.cwp.notes.NotesViewModel
 /** Two-column masonry grid. Notes with an image take the full width, like the "Beautiful Nature" card in the design. */
 @Composable
 fun NotesGrid(vm: NotesViewModel, notes: List<Note>, emptyText: String, header: @Composable () -> Unit) {
+    val ui = LocalUiConfig.current
     var menuFor by remember { mutableStateOf<String?>(null) }
     var confirmForever by remember { mutableStateOf<Note?>(null) }
     val haptic = LocalHapticFeedback.current
 
     LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Fixed(2),
+        columns = StaggeredGridCells.Fixed(if (ui.home.layout == "list") 1 else 2),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 150.dp),
-        verticalItemSpacing = 12.dp,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = spaceDp(16.dp), end = spaceDp(16.dp), bottom = 150.dp),
+        verticalItemSpacing = spaceDp(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(spaceDp(12.dp)),
     ) {
         item(span = StaggeredGridItemSpan.FullLine) { header() }
         if (notes.isEmpty()) {
@@ -90,6 +93,9 @@ fun HomeScreen(vm: NotesViewModel, onMenu: () -> Unit) {
     val query by vm.query.collectAsState()
     val folderFilter by vm.folderFilter.collectAsState()
     val folders by vm.folders.collectAsState()
+    val ui = LocalUiConfig.current
+    // A hidden chip row must not leave a folder filter switched on.
+    LaunchedEffect(ui.home.showFolderChips) { if (!ui.home.showFolderChips) vm.setFolderFilter(null) }
 
     NotesGrid(
         vm = vm,
@@ -97,25 +103,30 @@ fun HomeScreen(vm: NotesViewModel, onMenu: () -> Unit) {
         emptyText = if (query.isNotBlank()) "No notes match your search." else "No notes yet.\nTap + to write your first note.",
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            AnnouncementBanner(modifier = Modifier.padding(top = 12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Notes",
+                    ui.home.title,
                     fontSize = 32.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-                androidx.compose.foundation.Image(
-                    painter = painterResource(id = R.drawable.logo),
-                    contentDescription = "Open menu",
-                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).clickable(onClick = onMenu),
-                )
+                if (ui.home.showLogo) {
+                    androidx.compose.foundation.Image(
+                        painter = painterResource(id = R.drawable.logo),
+                        contentDescription = "Open menu",
+                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(cornerDp(11.dp))).clickable(onClick = onMenu),
+                    )
+                } else {
+                    IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, contentDescription = "Open menu") }
+                }
             }
-            SoftSearchField(value = query, onChange = vm::setQuery, placeholder = "Search notes\u2026")
-            Row(
+            if (ui.home.showSearch) SoftSearchField(value = query, onChange = vm::setQuery, placeholder = ui.home.searchPlaceholder)
+            if (ui.home.showFolderChips) Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 14.dp, bottom = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {

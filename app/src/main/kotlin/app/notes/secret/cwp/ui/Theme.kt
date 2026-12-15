@@ -1,78 +1,106 @@
 package app.notes.secret.cwp.ui
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.notes.secret.cwp.settings.FontSize
 import app.notes.secret.cwp.settings.ThemeMode
+import app.notes.secret.cwp.uiconfig.Palette
 
-// Palette from the reference design: white surfaces, royal-blue accent (matches the logo), amber secondary, navy text.
-val BrandBlue = Color(0xFF1B5FEA)
+// Default palette = the app's built-in look. At runtime the colours come from the remote UI configuration (see UiConfig).
 val BrandAmber = Color(0xFFFFB800)
 val SuccessGreen = Color(0xFF1FA971)
 val DangerRed = Color(0xFFE5364B)
 
-private val LightColors = lightColorScheme(
-    primary = BrandBlue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6EEFF),
-    onPrimaryContainer = BrandBlue,
-    secondary = BrandAmber,
-    background = Color.White,
-    onBackground = Color(0xFF0B1235),
-    surface = Color.White,
-    onSurface = Color(0xFF0B1235),
-    surfaceVariant = Color(0xFFF1F4FA),
-    onSurfaceVariant = Color(0xFF5A6482),
-    outlineVariant = Color(0xFFE3E8F2),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color.White,
-    surfaceContainer = Color.White,
-    surfaceContainerHigh = Color.White,
-    surfaceContainerHighest = Color(0xFFF1F4FA),
-    error = DangerRed,
-)
+/** The accent colour, kept in observable state so code that still refers to BrandBlue follows remote changes. */
+object Accent {
+    private val state = mutableStateOf(Color(0xFF1B5FEA))
+    val color: Color get() = state.value
+    fun set(c: Color) { state.value = c }
+}
+val BrandBlue: Color get() = Accent.color
 
-// Dark mode is black and neutral grey; blue is used only as the accent colour.
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF4C8DFF),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF262A33),
-    onPrimaryContainer = Color(0xFF9DBEFF),
-    secondary = BrandAmber,
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF2F2F2),
-    surface = Color(0xFF111111),
-    onSurface = Color(0xFFF2F2F2),
-    surfaceVariant = Color(0xFF1C1C1E),
-    onSurfaceVariant = Color(0xFFA8A8AD),
-    outlineVariant = Color(0xFF2C2C2E),
-    surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF111111),
-    surfaceContainer = Color(0xFF161616),
-    surfaceContainerHigh = Color(0xFF1C1C1E),
-    surfaceContainerHighest = Color(0xFF242426),
-    error = Color(0xFFFF6B7D),
-)
+private fun mix(a: Color, b: Color, f: Float) = lerp(a, b, f)
 
+/** Builds a complete Material colour scheme from the eight configurable palette colours. */
+fun colorSchemeFor(p: Palette, dark: Boolean): ColorScheme {
+    val primary = parseColor(p.primary, Color(0xFF1B5FEA))
+    val secondary = parseColor(p.secondary, BrandAmber)
+    val bg = parseColor(p.background, if (dark) Color.Black else Color.White)
+    val surface = parseColor(p.surface, bg)
+    val variant = parseColor(p.surfaceVariant, mix(bg, primary, 0.06f))
+    val onBg = parseColor(p.onBackground, if (dark) Color.White else Color.Black)
+    val onVariant = parseColor(p.onSurfaceVariant, onBg)
+    val error = parseColor(p.error, DangerRed)
+    val onPrimary = if (primary.luminance() > 0.55f) Color(0xFF0B1235) else Color.White
+    return if (dark) {
+        darkColorScheme(
+            primary = primary, onPrimary = onPrimary,
+            primaryContainer = mix(variant, primary, 0.12f), onPrimaryContainer = mix(primary, Color.White, 0.4f),
+            secondary = secondary, background = bg, onBackground = onBg, surface = surface, onSurface = onBg,
+            surfaceVariant = variant, onSurfaceVariant = onVariant, outlineVariant = mix(bg, onBg, 0.16f),
+            surfaceContainerLowest = bg, surfaceContainerLow = surface, surfaceContainer = mix(surface, variant, 0.5f),
+            surfaceContainerHigh = variant, surfaceContainerHighest = mix(variant, onBg, 0.08f), error = error,
+        )
+    } else {
+        lightColorScheme(
+            primary = primary, onPrimary = onPrimary,
+            primaryContainer = mix(bg, primary, 0.12f), onPrimaryContainer = primary,
+            secondary = secondary, background = bg, onBackground = onBg, surface = surface, onSurface = onBg,
+            surfaceVariant = variant, onSurfaceVariant = onVariant, outlineVariant = mix(bg, onBg, 0.10f),
+            surfaceContainerLowest = surface, surfaceContainerLow = surface, surfaceContainer = surface,
+            surfaceContainerHigh = surface, surfaceContainerHighest = variant, error = error,
+        )
+    }
+}
+
+/** App theme. Colours, type scale, font family, corner scale and animation settings come from the remote UI config. */
 @Composable
 fun NotesTheme(mode: ThemeMode, fontSize: FontSize, content: @Composable () -> Unit) {
+    val ui = LocalUiConfig.current
     val dark = mode == ThemeMode.Dark
+    val scheme = remember(ui.theme, dark) { colorSchemeFor(if (dark) ui.theme.dark else ui.theme.light, dark) }
+    val c = ui.shapes.cornerScale
+    val shapes = remember(c) {
+        Shapes(
+            extraSmall = RoundedCornerShape((4 * c).dp), small = RoundedCornerShape((8 * c).dp), medium = RoundedCornerShape((12 * c).dp),
+            large = RoundedCornerShape((16 * c).dp), extraLarge = RoundedCornerShape((28 * c).dp),
+        )
+    }
+    val family = when (ui.typography.fontFamily) {
+        "serif" -> FontFamily.Serif
+        "monospace" -> FontFamily.Monospace
+        "cursive" -> FontFamily.Cursive
+        else -> FontFamily.Default
+    }
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * fontSize.scale)) {
-        MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * fontSize.scale * ui.typography.fontScale),
+    ) {
+        MaterialTheme(colorScheme = scheme, shapes = shapes) {
+            ProvideTextStyle(TextStyle(fontFamily = family), content)
+        }
     }
 }
 
@@ -81,13 +109,17 @@ val isDarkColors: Boolean
 
 /** Very light wash behind every screen: white stays dominant in light mode. */
 @Composable
-fun screenBrush(): Brush =
-    if (isDarkColors) Brush.verticalGradient(listOf(Color(0xFF0A0A0A), Color(0xFF000000)))
-    else Brush.verticalGradient(listOf(Color.White, Color(0xFFF5F8FF)))
+fun screenBrush(): Brush {
+    val bg = MaterialTheme.colorScheme.background
+    val tint = MaterialTheme.colorScheme.primary
+    return if (isDarkColors) Brush.verticalGradient(listOf(lerp(bg, tint, 0.05f), bg))
+    else Brush.verticalGradient(listOf(bg, lerp(bg, tint, 0.04f)))
+}
 
 /** Subtle card shadow used across the app. */
-fun Modifier.softShadow(shape: Shape): Modifier =
-    shadow(elevation = 3.dp, shape = shape, ambientColor = Color(0x261E3A8A), spotColor = Color(0x261E3A8A))
+fun Modifier.softShadow(shape: Shape, elevation: Dp = 3.dp): Modifier =
+    if (elevation.value <= 0f) this
+    else shadow(elevation = elevation, shape = shape, ambientColor = Color(0x261E3A8A), spotColor = Color(0x261E3A8A))
 
 val NoteDotColors = listOf(Color(0xFFFFC83D), Color(0xFF2F7BFF), Color(0xFFFF5FA8), Color(0xFF3DD6A5), Color(0xFF8E5BFF))
 

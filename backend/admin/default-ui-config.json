@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "theme": {
+    "light": { "primary": "#1B5FEA", "secondary": "#FFB800", "background": "#FFFFFF", "surface": "#FFFFFF", "surfaceVariant": "#F1F4FA", "onBackground": "#0B1235", "onSurfaceVariant": "#5A6482", "error": "#E5364B" },
+    "dark": { "primary": "#4C8DFF", "secondary": "#FFB800", "background": "#000000", "surface": "#111111", "surfaceVariant": "#1C1C1E", "onBackground": "#F2F2F2", "onSurfaceVariant": "#A8A8AD", "error": "#FF6B7D" }
+  },
+  "typography": { "fontScale": 1, "fontFamily": "default" },
+  "shapes": { "cornerScale": 1, "cardElevation": 3 },
+  "spacing": { "scale": 1 },
+  "navigation": {
+    "style": "glass",
+    "showLabels": true,
+    "tabs": [
+      { "id": "home", "label": "Home", "icon": "home", "visible": true },
+      { "id": "folders", "label": "Folders", "icon": "folder", "visible": true },
+      { "id": "favorites", "label": "Favorites", "icon": "star", "visible": true },
+      { "id": "more", "label": "More", "icon": "menu", "visible": true }
+    ]
+  },
+  "home": {
+    "title": "Notes",
+    "showLogo": true,
+    "showSearch": true,
+    "showFolderChips": true,
+    "showFab": true,
+    "layout": "masonry",
+    "cardStyle": "elevated",
+    "searchPlaceholder": "Search notes…"
+  },
+  "visibility": {
+    "drawerFingerprint": true,
+    "drawerCloudBackup": true,
+    "drawerHelp": true,
+    "drawerAbout": true,
+    "settingsSearch": true,
+    "settingsCloudBackup": true,
+    "settingsAbout": true
+  },
+  "banners": [],
+  "animations": { "enabled": true, "speed": 1 },
+  "splash": { "enabled": true, "background": "#FFFFFF", "title": "Notes App", "tagline": "Capture • Organize • Sync • Secure", "durationMs": 900 },
+  "flags": { "privateSpace": true, "driveBackup": true, "sharing": true }
+}

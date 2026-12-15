@@ -1,7 +1,6 @@
 package app.notes.secret.cwp.ui
 
 import android.app.Application
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -38,11 +37,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notes.secret.cwp.AppGraph
 import app.notes.secret.cwp.auth.Account
+import app.notes.secret.cwp.auth.AuthException
 import app.notes.secret.cwp.auth.AuthState
 import app.notes.secret.cwp.auth.AuthViewModel
 import app.notes.secret.cwp.drive.auth.DriveAuthManager
@@ -51,6 +52,10 @@ import app.notes.secret.cwp.privatespace.PinStore
 import app.notes.secret.cwp.settings.FontSize
 import app.notes.secret.cwp.settings.ThemeMode
 import app.notes.secret.cwp.ui.auth.AuthFlow
+import app.notes.secret.cwp.ui.glass.AppToastHost
+import app.notes.secret.cwp.ui.glass.AppToastState
+import app.notes.secret.cwp.ui.glass.LocalAppToast
+import app.notes.secret.cwp.ui.glass.ToastKind
 import app.notes.secret.cwp.ui.chat.PrivateSpaceHost
 import app.notes.secret.cwp.ui.privatespace.PinFlowScreen
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -58,6 +63,14 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
 private enum class Tab { Home, Folders, Favorites, More }
+
+private fun tabForId(id: String): Tab? = when (id) {
+    "home" -> Tab.Home
+    "folders" -> Tab.Folders
+    "favorites" -> Tab.Favorites
+    "more" -> Tab.More
+    else -> null
+}
 
 /** Keeps status/navigation bar icons readable for the in-app theme (Light or Dark), not the phone's system theme. */
 @Composable
@@ -77,17 +90,63 @@ private fun ApplySystemBars(dark: Boolean) {
  */
 @Composable
 fun NotesRoot(graph: AppGraph, driveAuth: DriveAuthManager) {
+    val ui by graph.ui.config.collectAsState()
+    // Every screen reads the design from here: the cached (or built-in) design first, then remote updates as they arrive.
+    CompositionLocalProvider(LocalUiConfig provides ui) { NotesRootContent(graph, driveAuth) }
+}
+
+private fun currentVersionCode(context: android.content.Context): Long =
+    runCatching { PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)) }.getOrDefault(0L)
+
+@Composable
+private fun GateTheme(content: @Composable () -> Unit) {
+    ApplySystemBars(dark = false)
+    NotesTheme(ThemeMode.Light, FontSize.Medium, content)
+}
+
+@Composable
+private fun NotesRootContent(graph: AppGraph, driveAuth: DriveAuthManager) {
     val authState by graph.auth.state.collectAsState()
-    val app = LocalContext.current.applicationContext as Application
-    // On launch: end the session if the account was deleted/disabled or its credentials expired (offline is ignored).
-    LaunchedEffect(Unit) { graph.auth.validateSession() }
+    val ui = LocalUiConfig.current
+    val context = LocalContext.current
+    val app = context.applicationContext as Application
+    val uid = (authState as? AuthState.SignedIn)?.account?.uid
+    // On launch: end the session if the account was deleted/disabled or its credentials expired (offline is ignored),
+    // and start listening to the remote switches (maintenance, minimum version).
+    LaunchedEffect(Unit) {
+        graph.ops.start()
+        graph.auth.validateSession()
+    }
+    // (Re)attach the remote design for this user: production for everyone, the test channel for registered test devices.
+    LaunchedEffect(uid) {
+        graph.ui.start(uid)
+        graph.auth.refreshAdmin()
+    }
+
+    var splashDone by rememberSaveable { mutableStateOf(graph.splashShown || !ui.splash.enabled) }
+    if (!splashDone) {
+        ApplySystemBars(dark = false)
+        BrandedSplash(ui.splash) { graph.splashShown = true; splashDone = true }
+        return
+    }
+
     when (val s = authState) {
         is AuthState.SignedIn -> {
-            val vm: NotesViewModel = viewModel(
-                key = "notes-${s.account.uid}",
-                factory = viewModelFactory { initializer { NotesViewModel(app, s.account) } },
-            )
-            SignedInApp(vm, driveAuth, graph, s.account)
+            val ops by graph.ops.state.collectAsState()
+            val isAdmin by graph.auth.isAdmin.collectAsState()
+            val versionCode = remember { currentVersionCode(context) }
+            when {
+                // Administrators can still open the app while maintenance mode is on, so they can verify their changes.
+                ops.maintenance && !isAdmin -> GateTheme { MaintenanceScreen(ops.message) { graph.ops.refresh() } }
+                ops.minVersionCode > versionCode -> GateTheme { UpdateRequiredScreen { graph.ops.refresh() } }
+                else -> {
+                    val vm: NotesViewModel = viewModel(
+                        key = "notes-${s.account.uid}",
+                        factory = viewModelFactory { initializer { NotesViewModel(app, s.account) } },
+                    )
+                    SignedInApp(vm, driveAuth, graph, s.account)
+                }
+            }
         }
         else -> {
             ApplySystemBars(dark = false)
@@ -112,7 +171,7 @@ private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGr
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var tabName by rememberSaveable { mutableStateOf(Tab.Home.name) }
     val tab = Tab.valueOf(tabName)
-    val toast: (String) -> Unit = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    val toastState = remember { AppToastState() }
 
     // Lets the Activity save a half-typed note when the app is backgrounded.
     DisposableEffect(vm) {
@@ -122,6 +181,7 @@ private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGr
     ApplySystemBars(dark = themeMode == ThemeMode.Dark)
 
     NotesTheme(themeMode, fontSize) {
+      CompositionLocalProvider(LocalAppToast provides toastState) {
         Box(modifier = Modifier.fillMaxSize().background(screenBrush())) {
             val currentOverlay = overlay
             when {
@@ -134,8 +194,12 @@ private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGr
                     onOpen = { overlay = it },
                     onChangePassword = {
                         scope.launch {
-                            runCatching { graph.auth.sendPasswordReset(account.email) }
-                            toast("If this account has a password, a reset link was sent to ${account.email}")
+                            try {
+                                graph.auth.sendPasswordReset(account.email)
+                                toastState.show("Reset link sent to connected email", ToastKind.Success)
+                            } catch (e: AuthException) {
+                                toastState.show(e.message ?: "Couldn't send the reset link. Please try again.", ToastKind.Error)
+                            }
                         }
                     },
                     onLogout = { confirmLogout = true },
@@ -157,7 +221,9 @@ private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGr
                     dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
                 )
             }
+            AppToastHost(toastState)
         }
+      }
     }
 }
 
@@ -175,6 +241,12 @@ private fun OverlayHost(
 ) {
     val context = LocalContext.current
     val pinStore = remember(account.uid) { PinStore(context, account.uid) }
+    val flags = LocalUiConfig.current.flags
+    val switchedOff = (key in setOf("fingerprint", "private_pin", "private") && !flags.privateSpace) || (key == "drive" && !flags.driveBackup)
+    if (switchedOff) {
+        LaunchedEffect(key) { onClose() }
+        return
+    }
     BackHandler(onBack = onClose)
     val notes by vm.allNotes.collectAsState()
     Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -268,13 +340,13 @@ private fun MainShell(
         }
     }
 
-    val tabs = remember {
-        listOf(
-            GlassTab("Home", Icons.Outlined.Home, Icons.Filled.Home),
-            GlassTab("Folders", Icons.Outlined.Folder, Icons.Filled.Folder),
-            GlassTab("Favorites", Icons.Outlined.StarBorder, Icons.Filled.Star),
-            GlassTab("More", Icons.Outlined.Menu, Icons.Filled.Menu),
-        )
+    // Tabs (order, labels, icons, visibility) come from the remote configuration.
+    val ui = LocalUiConfig.current
+    val navItems = remember(ui.navigation.tabs) {
+        ui.navigation.tabs.filter { it.visible }.mapNotNull { t -> tabForId(t.id)?.let { it to t } }
+    }
+    val glassTabs = remember(navItems) {
+        navItems.map { (_, t) -> val (outlined, filled) = navIcons(t.icon); GlassTab(t.label, outlined, filled) }
     }
 
     ModalNavigationDrawer(
@@ -303,7 +375,7 @@ private fun MainShell(
                 }
             }
 
-            if (tab == Tab.Home) {
+            if (tab == Tab.Home && ui.home.showFab) {
                 FloatingActionButton(
                     onClick = { vm.newNote() },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -315,9 +387,11 @@ private fun MainShell(
 
             GlassNavBar(
                 backdrop = backdrop,
-                tabs = tabs,
-                selectedIndex = tab.ordinal,
-                onSelect = { onTab(Tab.entries[it]) },
+                tabs = glassTabs,
+                selectedIndex = navItems.indexOfFirst { it.first == tab },
+                onSelect = { i -> navItems.getOrNull(i)?.let { onTab(it.first) } },
+                showLabels = ui.navigation.showLabels,
+                solid = ui.navigation.style == "solid",
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }
@@ -330,6 +404,9 @@ private fun MainShell(
 private fun DrawerContent(vm: NotesViewModel, selected: String, onNavigate: (String) -> Unit) {
     val profile by vm.settings.profile.collectAsState()
     val photo = rememberProfilePhoto(vm)
+    val ui = LocalUiConfig.current
+    val show = ui.visibility
+    val flags = ui.flags
 
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -344,12 +421,12 @@ private fun DrawerContent(vm: NotesViewModel, selected: String, onNavigate: (Str
                 DrawerItem("favorites", "Favorites", Icons.Outlined.StarBorder, selected, onNavigate)
                 DrawerItem("archive", "Archive", Icons.Outlined.Archive, selected, onNavigate)
                 DrawerItem("trash", "Trash", Icons.Outlined.Delete, selected, onNavigate)
-                DrawerItem("fingerprint", "Fingerprint", Icons.Outlined.Fingerprint, selected, onNavigate)
+                if (show.drawerFingerprint && flags.privateSpace) DrawerItem("fingerprint", "Fingerprint", Icons.Outlined.Fingerprint, selected, onNavigate)
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                DrawerItem("drive", "Cloud & Backup", Icons.Outlined.Cloud, selected, onNavigate)
+                if (show.drawerCloudBackup && flags.driveBackup) DrawerItem("drive", "Cloud & Backup", Icons.Outlined.Cloud, selected, onNavigate)
                 DrawerItem("settings", "Settings", Icons.Outlined.Settings, selected, onNavigate)
-                DrawerItem("help", "Help & Support", Icons.Outlined.SupportAgent, selected, onNavigate)
-                DrawerItem("about", "About App", Icons.Outlined.Info, selected, onNavigate)
+                if (show.drawerHelp) DrawerItem("help", "Help & Support", Icons.Outlined.SupportAgent, selected, onNavigate)
+                if (show.drawerAbout) DrawerItem("about", "About App", Icons.Outlined.Info, selected, onNavigate)
             }
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(48.dp).clip(RoundedCornerShape(14.dp))

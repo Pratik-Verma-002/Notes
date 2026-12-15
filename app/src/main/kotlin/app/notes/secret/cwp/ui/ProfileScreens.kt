@@ -18,7 +18,9 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SupportAgent
@@ -37,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.notes.secret.cwp.notes.NotesViewModel
 import app.notes.secret.cwp.settings.UserProfile
+import app.notes.secret.cwp.ui.glass.LocalAppToast
+import app.notes.secret.cwp.ui.glass.ToastKind
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -180,9 +185,16 @@ fun EditProfileScreen(vm: NotesViewModel, onClose: () -> Unit) {
     val photo = rememberProfilePhoto(vm)
     var p by remember { mutableStateOf<UserProfile>(saved) }
     var photoDialog by remember { mutableStateOf(false) }
+    val photoBusy by vm.photoBusy.collectAsState()
+    val toast = LocalAppToast.current
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) vm.setProfilePhoto(uri)
+        if (uri != null) {
+            vm.setProfilePhoto(uri) { ok ->
+                if (ok) toast.show("Profile photo updated", ToastKind.Success)
+                else toast.show("Couldn't use that photo. Try a different image.", ToastKind.Error)
+            }
+        }
     }
 
     fun saveAndClose() {
@@ -201,15 +213,21 @@ fun EditProfileScreen(vm: NotesViewModel, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(modifier = Modifier.padding(top = 6.dp).size(124.dp).clickable { photoDialog = true }) {
+            Box(modifier = Modifier.padding(top = 6.dp).size(124.dp).clickable(enabled = !photoBusy) { photoDialog = true }) {
                 Avatar(p.name, 124.dp, Modifier.softShadow(CircleShape), photo = photo)
+                if (photoBusy) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(36.dp)) }
+                }
                 Box(
                     modifier = Modifier.align(Alignment.BottomEnd).size(38.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary).border(3.dp, MaterialTheme.colorScheme.background, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Outlined.PhotoCamera, contentDescription = "Change photo", tint = Color.White, modifier = Modifier.size(19.dp)) }
             }
-            Text("Change profile photo", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.clickable { photoDialog = true })
+            Text(if (photoBusy) "Updating photo\u2026" else "Change profile photo", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.clickable(enabled = !photoBusy) { photoDialog = true })
 
             Spacer(Modifier.height(4.dp))
             ProfileField("Full name", p.name, Icons.Outlined.Person, { p = p.copy(name = it) })
@@ -233,31 +251,72 @@ fun EditProfileScreen(vm: NotesViewModel, onClose: () -> Unit) {
     }
 
     if (photoDialog) {
-        AlertDialog(
-            onDismissRequest = { photoDialog = false },
-            title = { Text("Profile photo") },
-            text = {
-                Column {
-                    Text(
-                        "Choose from gallery",
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            photoDialog = false
-                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }.padding(vertical = 14.dp),
-                        fontSize = 16.sp,
-                    )
-                    if (saved.photoName != null) {
-                        Text(
-                            "Remove photo",
-                            modifier = Modifier.fillMaxWidth().clickable { photoDialog = false; vm.removeProfilePhoto() }.padding(vertical = 14.dp),
-                            fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
+        ProfilePhotoDialog(
+            name = p.name,
+            photo = photo,
+            hasPhoto = saved.photoName != null,
+            onChoose = {
+                photoDialog = false
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { photoDialog = false }) { Text("Cancel") } },
+            onRemove = {
+                photoDialog = false
+                vm.removeProfilePhoto()
+                toast.show("Profile photo removed", ToastKind.Info)
+            },
+            onDismiss = { photoDialog = false },
         )
+    }
+}
+
+/** Photo options: large preview, then clear action tiles (same look as the other app dialogs). */
+@Composable
+private fun ProfilePhotoDialog(
+    name: String,
+    photo: File?,
+    hasPhoto: Boolean,
+    onChoose: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    AppDialog(onDismiss) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Avatar(name, 96.dp, Modifier.softShadow(CircleShape), photo = photo)
+        }
+        Text("Profile photo", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = scheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+        Text(
+            "Use a clear picture of yourself. It appears on your profile and in the menu.",
+            fontSize = 13.sp, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 18.dp),
+        )
+        PhotoAction(Icons.Outlined.PhotoLibrary, "Choose from gallery", "Pick a picture from your phone", scheme.primary, scheme.primaryContainer, onChoose)
+        if (hasPhoto) {
+            Spacer(Modifier.height(10.dp))
+            PhotoAction(Icons.Outlined.Delete, "Remove photo", "Go back to your initial", scheme.error, scheme.error.copy(alpha = 0.12f), onRemove)
+        }
+        Box(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = scheme.onSurfaceVariant, fontWeight = FontWeight.Medium) }
+        }
+    }
+}
+
+@Composable
+private fun PhotoAction(icon: ImageVector, title: String, subtitle: String, tint: Color, tile: Color, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(shape).background(scheme.surfaceVariant.copy(alpha = 0.6f))
+            .border(1.dp, scheme.outlineVariant, shape).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(tile), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        }
+        Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (tint == scheme.error) scheme.error else scheme.onSurface)
+            Text(subtitle, fontSize = 13.sp, color = scheme.onSurfaceVariant)
+        }
+        ChevronRight()
     }
 }

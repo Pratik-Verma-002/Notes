@@ -3,13 +3,16 @@ package app.notes.secret.cwp.notes
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.notes.secret.cwp.auth.Account
 import app.notes.secret.cwp.settings.AppSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,7 +23,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
+import kotlin.math.roundToInt
+
+private const val PROFILE_MAX_SIDE = 1024
+private const val PROFILE_MAX_BYTES = 40_000_000
 
 enum class HomeFilter(val label: String) { All("All"), Pinned("Pinned"), Favorites("Favorites"), Archived("Archived") }
 
@@ -201,12 +209,33 @@ class NotesViewModel(app: Application, account: Account) : AndroidViewModel(app)
     // ---- profile photo --------------------------------------------------------------------------------------------
     fun profileFile(name: String): File = File(userDir, "profile/$name")
 
-    fun setProfilePhoto(uri: Uri) {
+    private val _photoBusy = MutableStateFlow(false)
+    /** True while a picked photo is being processed, so the UI can show progress and ignore repeated taps. */
+    val photoBusy: StateFlow<Boolean> = _photoBusy.asStateFlow()
+
+    /**
+     * Imports a picked picture as the profile photo. Runs one import at a time; [onResult] is told whether it worked,
+     * so the screen can show a confirmation or an error instead of silently doing nothing.
+     */
+    fun setProfilePhoto(uri: Uri, onResult: (Boolean) -> Unit = {}) {
+        if (_photoBusy.value) return
+        _photoBusy.value = true
         viewModelScope.launch {
-            val name = withContext(Dispatchers.IO) { runCatching { importProfilePhoto(uri) }.getOrNull() } ?: return@launch
-            val old = settings.profile.value.photoName
-            settings.setPhotoName(name)
-            if (old != null) withContext(Dispatchers.IO) { profileFile(old).delete() }
+            val name = try {
+                withContext(Dispatchers.IO) { importProfilePhoto(uri) }
+            } catch (e: CancellationException) {
+                _photoBusy.value = false
+                throw e
+            } catch (e: Throwable) {
+                null
+            }
+            if (name != null) {
+                val old = settings.profile.value.photoName
+                settings.setPhotoName(name)
+                if (old != null && old != name) withContext(Dispatchers.IO) { profileFile(old).delete() }
+            }
+            _photoBusy.value = false
+            onResult(name != null)
         }
     }
 
@@ -216,30 +245,62 @@ class NotesViewModel(app: Application, account: Account) : AndroidViewModel(app)
         viewModelScope.launch { withContext(Dispatchers.IO) { profileFile(old).delete() } }
     }
 
-    /** Downscales, fixes EXIF rotation and centre-crops to a square so the photo fits any avatar shape. */
+    /**
+     * Turns the picked picture into a square JPEG (max 1024 px) in the account's profile folder.
+     * Uses ImageDecoder on Android 9+ (handles HEIC/WebP/AVIF and EXIF rotation), with a BitmapFactory fallback that
+     * reads the picture ONCE into memory: cloud-backed pickers (e.g. Google Photos) often can't be opened repeatedly.
+     */
     private fun importProfilePhoto(uri: Uri): String? {
         val resolver = getApplication<Application>().contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= 768 && bounds.outHeight / (sample * 2) >= 768) sample *= 2
-        var bmp: Bitmap = resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
-        val orientation = resolver.openInputStream(uri)?.use {
-            runCatching { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }.getOrDefault(1)
-        } ?: 1
-        val degrees = when (orientation) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
-        if (degrees != 0f) {
-            val m = Matrix().apply { postRotate(degrees) }
-            bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        var decoded: Bitmap? = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            decoded = runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val longest = maxOf(info.size.width, info.size.height)
+                    if (longest > PROFILE_MAX_SIDE) {
+                        val scale = PROFILE_MAX_SIDE.toFloat() / longest
+                        decoder.setTargetSize(
+                            (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                            (info.size.height * scale).roundToInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            }.getOrNull()
         }
-        val side = minOf(bmp.width, bmp.height)
-        val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+        val source = decoded ?: decodeWithBitmapFactory(resolver, uri) ?: return null
+        val side = minOf(source.width, source.height)
+        if (side <= 0) return null
+        val square = Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side)
+
         val dir = File(userDir, "profile").apply { mkdirs() }
         val name = "photo_${System.currentTimeMillis()}.jpg"
-        File(dir, name).outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val file = File(dir, name)
+        val written = file.outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        if (!written || file.length() == 0L) {
+            file.delete()
+            return null
+        }
         return name
+    }
+
+    private fun decodeWithBitmapFactory(resolver: android.content.ContentResolver, uri: Uri): Bitmap? {
+        val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.isEmpty() || bytes.size > PROFILE_MAX_BYTES) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= PROFILE_MAX_SIDE && bounds.outHeight / (sample * 2) >= PROFILE_MAX_SIDE) sample *= 2
+        var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val orientation = runCatching {
+            ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val degrees = when (orientation) { ExifInterface.ORIENTATION_ROTATE_90 -> 90f; ExifInterface.ORIENTATION_ROTATE_180 -> 180f; ExifInterface.ORIENTATION_ROTATE_270 -> 270f; else -> 0f }
+        if (degrees != 0f) {
+            bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(degrees) }, true)
+        }
+        return bmp
     }
 
     private fun commit(d: Note) {

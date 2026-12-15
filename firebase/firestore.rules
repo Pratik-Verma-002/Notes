@@ -93,6 +93,34 @@ service cloud.firestore {
       }
     }
 
+    // ---- Remote UI configuration (managed from the admin panel) ------------------------------------------------
+    // Administrators carry the custom claim `admin: true` (set with backend/scripts/set-admin.js, never from the app).
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+
+    // The live design. Production is public (the splash/login screens use it); the test channel is only for devices
+    // an administrator has registered. Nobody can write here from a client: publishing goes through Cloud Functions.
+    match /uiConfig/{channel} {
+      allow get: if channel == 'production' || isAdmin()
+                 || (signedIn() && channel == 'test'
+                     && exists(/databases/$(database)/documents/uiTestDevices/$(request.auth.uid)));
+      allow list, write: if false;
+    }
+    match /uiTestDevices/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+    match /uiVersions/{version} { allow read: if isAdmin(); allow write: if false; }
+    match /uiSchedules/{id} { allow read: if isAdmin(); allow write: if false; }
+    match /uiMeta/{doc} { allow read: if isAdmin(); allow write: if false; }
+    // Each administrator's work-in-progress draft (not validated until it is previewed or published).
+    match /uiDrafts/{uid} {
+      allow read: if isAdmin() && request.auth.uid == uid;
+      allow write: if isAdmin() && request.auth.uid == uid
+                   && request.resource.data.keys().hasOnly(['json', 'updatedAt'])
+                   && request.resource.data.json is string && request.resource.data.json.size() < 60000;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }

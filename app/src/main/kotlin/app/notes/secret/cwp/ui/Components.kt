@@ -170,7 +170,7 @@ fun ScreenHeader(
 
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(cornerDp(20.dp))
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -216,7 +216,7 @@ fun SoftSearchField(value: String, onChange: (String) -> Unit, placeholder: Stri
         singleLine = true,
         placeholder = { Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(cornerDp(16.dp)),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -378,14 +378,18 @@ fun NoteCard(
     modifier: Modifier = Modifier,
     onLongClick: () -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    // Card look comes from the remote configuration: style (elevated / outlined / flat), corner scale, elevation, layout.
+    val ui = LocalUiConfig.current
+    val style = ui.home.cardStyle
+    val compact = ui.home.layout == "compact"
+    val shape = RoundedCornerShape(cornerDp(18.dp))
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .softShadow(shape)
+            .then(if (style == "elevated") Modifier.softShadow(shape, ui.shapes.cardElevation.dp) else Modifier)
             .clip(shape)
             .background(noteContainerColor(note.colorIndex))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
+            .then(if (style != "flat") Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         if (thumbnail != null) {
@@ -395,7 +399,7 @@ fun NoteCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (thumbnail != null) Modifier.background(MaterialTheme.colorScheme.surfaceVariant) else Modifier)
-                .padding(14.dp),
+                .padding(if (compact) spaceDp(10.dp) else spaceDp(14.dp)),
         ) {
             Text(
                 text = note.title.ifBlank { "Untitled" },
@@ -410,7 +414,7 @@ fun NoteCard(
                     text = plainText(note.content),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
-                    maxLines = if (thumbnail != null) 2 else 4,
+                    maxLines = if (thumbnail != null || compact) 2 else 4,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 6.dp),

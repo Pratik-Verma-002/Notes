@@ -49,6 +49,10 @@ class AuthRepository(context: Context) {
     val notice: StateFlow<String?> = _notice.asStateFlow()
     fun clearNotice() { _notice.value = null }
 
+    private val _isAdmin = MutableStateFlow(false)
+    /** True when the signed-in account carries the `admin` claim (set server-side, never from the app). */
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
     private val _state = MutableStateFlow(computeState())
     val state: StateFlow<AuthState> = _state.asStateFlow()
 
@@ -133,6 +137,13 @@ class AuthRepository(context: Context) {
         if (!isConfigured) return true
         val uname = Validation.normalizeUsername(username)
         return !db.collection("usernames").document(uname).get().await().exists()
+    }
+
+    suspend fun refreshAdmin() {
+        val user = auth?.currentUser
+        _isAdmin.value = if (user == null) false else try {
+            user.getIdToken(false).await().claims["admin"] == true
+        } catch (e: Exception) { false }
     }
 
     /** Always succeeds from the caller's point of view, so the form cannot be used to discover which emails exist. */

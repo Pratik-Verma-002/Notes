@@ -73,7 +73,7 @@ fun NoteContextMenu(
                 if (note.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
                 onDismiss,
             ) { vm.toggleArchive(note) }
-            MenuRow("Share", Icons.Outlined.Share, onDismiss) { shareNote(context, note) }
+            if (LocalUiConfig.current.flags.sharing) MenuRow("Share", Icons.Outlined.Share, onDismiss) { shareNote(context, note) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             MenuRow("Move to trash", Icons.Outlined.Delete, onDismiss, danger = true) { vm.moveToTrash(note) }
         } else {

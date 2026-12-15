@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +20,8 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -50,6 +51,7 @@ import app.notes.secret.cwp.notes.NotesViewModel
 import app.notes.secret.cwp.settings.BackupFrequency
 import app.notes.secret.cwp.settings.FontSize
 import app.notes.secret.cwp.settings.ThemeMode
+import app.notes.secret.cwp.ui.glass.LocalAppToast
 import kotlinx.coroutines.launch
 
 // ---- Settings tab -----------------------------------------------------------------------------------------------
@@ -113,6 +115,8 @@ fun SettingsScreen(
     val autoSync by vm.settings.autoSync.collectAsState()
     val frequency by vm.settings.backupFrequency.collectAsState()
     val drive by auth.state.collectAsState()
+    val toast = LocalAppToast.current
+    val ui = LocalUiConfig.current
     var query by remember { mutableStateOf("") }
     var dialog by remember { mutableStateOf<String?>(null) }
 
@@ -130,7 +134,7 @@ fun SettingsScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
     ) {
         Text("Settings", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(top = 16.dp))
-        SoftSearchField(value = query, onChange = { query = it }, placeholder = "Search settings\u2026", modifier = Modifier.padding(top = 14.dp))
+        if (ui.visibility.settingsSearch) SoftSearchField(value = query, onChange = { query = it }, placeholder = "Search settings\u2026", modifier = Modifier.padding(top = 14.dp))
 
         if (show("Profile & Account", "Privacy & Security", "Notifications")) {
             SectionLabel("Account")
@@ -164,14 +168,14 @@ fun SettingsScreen(
                             context.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:${context.packageName}")))
                         }
                     } else {
-                        Toast.makeText(context, "English is the only language in this version.", Toast.LENGTH_SHORT).show()
+                        toast.show("English is the only language in this version.")
                     }
                 },
             ) { ValueChevron("English") }
             if (matches("Font Size")) SettingsRow("Font Size", { IconTile(Icons.Outlined.TextFields) }, { dialog = "font" }) { ValueChevron(font.label) }
         }
 
-        if (show("Google Drive", "Auto Sync", "Backup Frequency")) {
+        if (show("Google Drive", "Auto Sync", "Backup Frequency") && ui.visibility.settingsCloudBackup && ui.flags.driveBackup) {
             SectionLabel("Cloud & Backup")
             if (matches("Google Drive")) SettingsRow(
                 "Google Drive",
@@ -195,7 +199,7 @@ fun SettingsScreen(
             if (matches("Backup Frequency")) SettingsRow("Backup Frequency", { IconTile(Icons.Outlined.Schedule) }, { dialog = "frequency" }) { ValueChevron(frequency.label) }
         }
 
-        if (show("About App")) {
+        if (show("About App") && ui.visibility.settingsAbout) {
             SectionLabel("About")
             SettingsRow("About App", { IconTile(Icons.Outlined.Info) }, onAbout) {
                 Text("Version $version", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -205,33 +209,42 @@ fun SettingsScreen(
     }
 
     when (dialog) {
-        "theme" -> ChoiceDialog("Appearance", ThemeMode.entries, theme, { it.label }, { vm.settings.setThemeMode(it) }) { dialog = null }
-        "font" -> ChoiceDialog("Font Size", FontSize.entries, font, { it.label }, { vm.settings.setFontSize(it) }) { dialog = null }
-        "frequency" -> ChoiceDialog("Backup Frequency", BackupFrequency.entries, frequency, { it.label }, { vm.settings.setBackupFrequency(it) }) { dialog = null }
-    }
-}
-
-@Composable
-private fun <T> ChoiceDialog(title: String, options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                options.forEach { o ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { onPick(o); onDismiss() }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = o == selected, onClick = { onPick(o); onDismiss() })
-                        Text(label(o), modifier = Modifier.padding(start = 8.dp))
-                    }
+        "theme" -> OptionDialog(
+            title = "Appearance", subtitle = "Choose how the app looks",
+            options = ThemeMode.entries, selected = theme, label = { it.label },
+            description = { if (it == ThemeMode.Dark) "Pure black, easier on the eyes at night" else "Bright, clean white interface" },
+            leading = { mode ->
+                if (mode == ThemeMode.Dark) OptionTile(Color(0xFF1C1C1E)) { Icon(Icons.Outlined.DarkMode, contentDescription = null, tint = Color(0xFF8FB4FF)) }
+                else OptionTile(Color(0xFFFFF1D6)) { Icon(Icons.Filled.WbSunny, contentDescription = null, tint = Color(0xFFFFA000)) }
+            },
+            onPick = { vm.settings.setThemeMode(it) }, onDismiss = { dialog = null },
+        )
+        "font" -> OptionDialog(
+            title = "Font Size", subtitle = "Changes text size across the app",
+            options = FontSize.entries, selected = font, label = { it.label },
+            description = { when (it) { FontSize.Small -> "Compact text, more on screen"; FontSize.Medium -> "The default size"; FontSize.Large -> "Bigger text, easier to read" } },
+            leading = { size ->
+                OptionTile(MaterialTheme.colorScheme.surfaceVariant) {
+                    Text("Aa", fontSize = when (size) { FontSize.Small -> 13.sp; FontSize.Medium -> 16.sp; FontSize.Large -> 20.sp }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+            },
+            onPick = { vm.settings.setFontSize(it) }, onDismiss = { dialog = null },
+        )
+        "frequency" -> OptionDialog(
+            title = "Backup Frequency", subtitle = "How often Auto Sync backs up your notes",
+            options = BackupFrequency.entries, selected = frequency, label = { it.label },
+            description = { when (it) { BackupFrequency.Daily -> "Every day"; BackupFrequency.Weekly -> "Once a week"; BackupFrequency.Monthly -> "Once a month" } },
+            leading = { f ->
+                OptionTile(MaterialTheme.colorScheme.primaryContainer) {
+                    Icon(
+                        when (f) { BackupFrequency.Daily -> Icons.Outlined.Schedule; BackupFrequency.Weekly -> Icons.Outlined.DateRange; BackupFrequency.Monthly -> Icons.Outlined.CalendarMonth },
+                        contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
+            onPick = { vm.settings.setBackupFrequency(it) }, onDismiss = { dialog = null },
+        )
+    }
 }
 
 // ---- Folders tab ------------------------------------------------------------------------------------------------

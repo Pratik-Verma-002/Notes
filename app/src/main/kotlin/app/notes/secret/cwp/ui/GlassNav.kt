@@ -3,6 +3,7 @@ package app.notes.secret.cwp.ui
 import android.os.Build
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,16 +53,20 @@ fun GlassNavBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    showLabels: Boolean = true,
+    solid: Boolean = false,
 ) {
     val dark = isDarkColors
-    val glass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // "solid" (remote setting) uses the frosted fallback look everywhere; glass needs Android 12+ for real blur.
+    val glass = !solid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val anim = LocalUiConfig.current.animations
     val barTint = if (dark) Color(0xFF141414).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f)
     val barFallback = if (dark) Color(0xFF1A1A1A).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.94f)
     val pillTint = if (dark) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
     val hairline = MaterialTheme.colorScheme.outlineVariant
     val position by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
+        targetValue = selectedIndex.coerceAtLeast(0).toFloat(),
+        animationSpec = if (anim.enabled) spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow * anim.speed) else snap(),
         label = "glassTab",
     )
     val inset = 6.dp
@@ -85,7 +90,7 @@ fun GlassNavBar(
     BoxWithConstraints(modifier = modifier.fillMaxWidth().height(68.dp).then(barSurface)) {
         val tabWidth = (maxWidth - inset * 2) / tabs.size
         val tabWidthPx = with(LocalDensity.current) { tabWidth.toPx() }
-        val stretch = abs(selectedIndex - position).coerceAtMost(1.5f) * 0.16f
+        val stretch = abs(selectedIndex.coerceAtLeast(0) - position).coerceAtMost(1.5f) * 0.16f
 
         val pillSurface = if (glass) {
             Modifier.drawBackdrop(
@@ -113,6 +118,7 @@ fun GlassNavBar(
                 .graphicsLayer {
                     scaleX = 1f + stretch
                     scaleY = 1f - stretch * 0.35f
+                    alpha = if (selectedIndex < 0) 0f else 1f // current screen is not one of the nav tabs
                 }
                 .then(pillSurface)
         )
@@ -130,7 +136,7 @@ fun GlassNavBar(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(24.dp))
-                    Text(tab.label, fontSize = 11.sp, color = tint, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                    if (showLabels) Text(tab.label, fontSize = 11.sp, color = tint, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }

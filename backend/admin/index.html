@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b5fea">
+  <title>Notes App · Admin Experience Manager</title>
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <section id="login">
+    <form class="card login-card" id="login-form" autocomplete="on">
+      <img src="logo.png" alt="Notes App">
+      <h1>Admin Experience Manager</h1>
+      <p>Sign in with your administrator account</p>
+      <label class="f" for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label class="f" for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="btn primary block" id="login-btn" type="submit">Sign in</button>
+      <div class="error" id="login-error" role="alert"></div>
+    </form>
+  </section>
+
+  <div id="app" class="hidden">
+    <header class="top">
+      <h1>Notes App · Admin</h1>
+      <span class="chip" id="chip-state">Loading…</span>
+      <span class="chip" id="chip-valid"></span>
+      <button class="btn" id="signout" type="button">Sign out</button>
+    </header>
+    <main>
+      <section id="tab-design">
+        <div class="toolbar">
+          <button class="btn" id="undo" type="button" title="Undo">↶ Undo</button>
+          <button class="btn" id="redo" type="button" title="Redo">↷ Redo</button>
+          <select id="screen" class="grow" aria-label="Screen to edit"></select>
+        </div>
+        <div class="split">
+          <div class="previewcol">
+            <div class="card">
+              <div class="pvbar">
+                <select id="pv-screen-d" aria-label="Preview screen"></select>
+                <select id="pv-device-d" aria-label="Device size"></select>
+                <div class="seg" role="group" aria-label="Theme"><button type="button" data-dark="0" class="on">Light</button><button type="button" data-dark="1">Dark</button></div>
+              </div>
+              <div id="pv-design"></div>
+            </div>
+          </div>
+          <div class="card" id="controls"></div>
+        </div>
+      </section>
+
+      <section id="tab-preview" class="hidden">
+        <div class="card">
+          <div class="pvbar">
+            <select id="pv-screen" aria-label="Preview screen"></select>
+            <select id="pv-device" aria-label="Device size"></select>
+            <div class="seg" role="group" aria-label="Theme"><button type="button" data-dark="0" class="on">Light</button><button type="button" data-dark="1">Dark</button></div>
+          </div>
+          <p class="note">This preview is drawn from your current (unpublished) draft. Production users are not affected.</p>
+          <div id="pv-main"></div>
+        </div>
+      </section>
+
+      <section id="tab-publish" class="hidden"></section>
+      <section id="tab-history" class="hidden"></section>
+      <section id="tab-ops" class="hidden"></section>
+    </main>
+    <nav class="tabs" aria-label="Sections">
+      <button data-tab="design" class="on" type="button">Design</button>
+      <button data-tab="preview" type="button">Preview</button>
+      <button data-tab="publish" type="button">Publish</button>
+      <button data-tab="history" type="button">History</button>
+      <button data-tab="ops" type="button">Devices</button>
+    </nav>
+  </div>
+
+  <dialog id="confirm"></dialog>
+  <div id="toast" class="hidden" role="status"></div>
+
+  <script src="validate.js"></script>
+  <script src="core.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

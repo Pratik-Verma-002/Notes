@@ -39,13 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.notes.secret.cwp.ui.BrandBlue
 import app.notes.secret.cwp.ui.DangerRed
+import app.notes.secret.cwp.ui.cornerDp
 import app.notes.secret.cwp.ui.isDarkColors
 import app.notes.secret.cwp.ui.softShadow
 
 /** Translucent rounded surface with a hairline border and a soft shadow. */
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(cornerDp(24.dp))
     val dark = isDarkColors
     Column(
         modifier = modifier
@@ -73,7 +74,7 @@ fun GlassButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, label = "buttonScale")
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(cornerDp(18.dp))
     val scheme = MaterialTheme.colorScheme
     val (background, foreground) = when (style) {
         GlassButtonStyle.Primary -> Brush.horizontalGradient(listOf(BrandBlue, Color(0xFF3D86FF))) to Color.White
