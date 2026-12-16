@@ -49,6 +49,7 @@ import app.notes.secret.cwp.auth.AuthViewModel
 import app.notes.secret.cwp.drive.auth.DriveAuthManager
 import app.notes.secret.cwp.notes.NotesViewModel
 import app.notes.secret.cwp.privatespace.PinStore
+import app.notes.secret.cwp.splash.FrameSplash
 import app.notes.secret.cwp.settings.FontSize
 import app.notes.secret.cwp.settings.ThemeMode
 import app.notes.secret.cwp.ui.auth.AuthFlow
@@ -124,9 +125,19 @@ private fun NotesRootContent(graph: AppGraph, driveAuth: DriveAuthManager) {
     }
 
     var splashDone by rememberSaveable { mutableStateOf(graph.splashShown || !ui.splash.enabled) }
+    // The frame animation (assets/splash) is the launch splash. If it is missing/invalid/too slow, the previous
+    // remote-configured BrandedSplash is shown instead, so launch can never get stuck.
+    var frameSplashFailed by rememberSaveable { mutableStateOf(false) }
     if (!splashDone) {
         ApplySystemBars(dark = false)
-        BrandedSplash(ui.splash) { graph.splashShown = true; splashDone = true }
+        if (!frameSplashFailed) {
+            FrameSplash(
+                onFinished = { graph.splashShown = true; splashDone = true },
+                onFailed = { frameSplashFailed = true },
+            )
+        } else {
+            BrandedSplash(ui.splash) { graph.splashShown = true; splashDone = true }
+        }
         return
     }
 

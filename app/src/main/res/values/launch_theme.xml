@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_background">#FFFFFFFF</color>
+
+    <!-- Manifest theme of MainActivity: a plain white window so there is no flash before the frame animation starts.
+         MainActivity switches to Theme.EmptyActivity in onCreate(), before any content is created. -->
+    <style name="Theme.EmptyActivity.Launch" parent="Theme.EmptyActivity">
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
+</resources>

@@ -13,6 +13,8 @@ class MainActivity : FragmentActivity() {
     private val driveAuth: DriveAuthManager by lazy { DriveAuthManager(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The manifest theme (Theme.EmptyActivity.Launch) only exists for the launch window; switch back before content.
+        setTheme(R.style.Theme_EmptyActivity)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // "Remember session" off: a fresh launch (not a rotation) ends the previous session.
