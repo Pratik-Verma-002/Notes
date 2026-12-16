@@ -1,13 +1,9 @@
 {
   "name": "notes-app-admin-functions",
   "private": true,
-  "engines": {
-    "node": "26.x"
-  },
+  "engines": { "node": "20" },
   "main": "index.js",
-  "scripts": {
-    "test": "node --test lib.test.js"
-  },
+  "scripts": { "test": "node --test lib.test.js" },
   "dependencies": {
     "firebase-admin": "^13.0.0",
     "firebase-functions": "^6.0.0"

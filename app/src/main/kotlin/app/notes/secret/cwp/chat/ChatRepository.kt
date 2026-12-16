@@ -1,5 +1,6 @@
 package app.notes.secret.cwp.chat
 
+import android.net.Uri
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -7,7 +8,11 @@ import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.tasks.await
+import java.io.File
+import java.util.UUID
 
 /**
  * All chat reads and writes. Messages live in `chats/{chatId}/messages` and are read in pages of [CHAT_PAGE_SIZE]:
@@ -113,7 +118,7 @@ class ChatRepository(private val myUid: String) {
         )
         if (reply != null) {
             data["replyToId"] = reply.id
-            data["replyText"] = if (reply.deleted) "Deleted message" else reply.text.take(120)
+            data["replyText"] = reply.preview().take(120)
             data["replySenderId"] = reply.senderId
         }
         val batch = db.batch()
@@ -127,6 +132,60 @@ class ChatRepository(private val myUid: String) {
             ),
         )
         batch.commit().await()
+    }
+
+
+    /**
+     * Uploads a file to Firebase Storage (chat_media/<chatId>/..., readable only by the two members) and then posts the
+     * message. If the upload fails nothing is posted.
+     */
+    suspend fun sendMedia(
+        chatId: String, otherUid: String, uri: Uri, kind: String, mime: String, name: String,
+        sizeBytes: Long, durationMs: Long, reply: ChatMessage?,
+    ) {
+        val path = "chat_media/$chatId/${UUID.randomUUID()}"
+        val ref = FirebaseStorage.getInstance().reference.child(path)
+        ref.putFile(uri, StorageMetadata.Builder().setContentType(mime).build()).await()
+        val msg = messages(chatId).document()
+        val data = mutableMapOf<String, Any>(
+            "senderId" to myUid, "type" to kind, "text" to "", "createdAt" to FieldValue.serverTimestamp(),
+            "edited" to false, "deleted" to false, "reactions" to emptyMap<String, String>(),
+            "mediaPath" to path, "mediaMime" to mime, "mediaName" to name.take(120), "mediaSize" to sizeBytes, "durationMs" to durationMs,
+        )
+        if (reply != null) {
+            data["replyToId"] = reply.id
+            data["replyText"] = reply.preview().take(120)
+            data["replySenderId"] = reply.senderId
+        }
+        val label = when (kind) {
+            "image" -> "\uD83D\uDCF7 Photo"
+            "video" -> "\uD83C\uDFA5 Video"
+            "audio" -> if (durationMs > 0) "\uD83C\uDFA4 Voice message" else "\uD83C\uDFB5 Audio"
+            else -> "\uD83D\uDCCE ${name.take(60)}"
+        }
+        val batch = db.batch()
+        batch.set(msg, data)
+        batch.update(
+            chatRef(chatId),
+            mapOf(
+                "lastMessage" to mapOf("text" to label, "senderId" to myUid),
+                "updatedAt" to FieldValue.serverTimestamp(),
+                "unread.$otherUid" to FieldValue.increment(1),
+            ),
+        )
+        batch.commit().await()
+    }
+
+    /** Downloads an attachment into [dir] (once) and returns the local file. */
+    suspend fun downloadMedia(m: ChatMessage, dir: File): File {
+        val path = m.mediaPath ?: throw IllegalArgumentException("No attachment")
+        dir.mkdirs()
+        val file = File(dir, m.id)
+        if (file.exists() && file.length() > 0) return file
+        val tmp = File(dir, m.id + ".part")
+        FirebaseStorage.getInstance().reference.child(path).getFile(tmp).await()
+        if (!tmp.renameTo(file)) throw java.io.IOException("Could not save attachment")
+        return file
     }
 
     suspend fun edit(chatId: String, messageId: String, text: String) {
@@ -205,6 +264,12 @@ class ChatRepository(private val myUid: String) {
             reactions = reactions,
             deliveredAt = ts(doc, "deliveredAt"),
             readAt = ts(doc, "readAt"),
+            type = doc.getString("type") ?: "text",
+            mediaPath = doc.getString("mediaPath"),
+            mediaMime = doc.getString("mediaMime"),
+            mediaName = doc.getString("mediaName"),
+            mediaSize = doc.getLong("mediaSize") ?: 0L,
+            durationMs = doc.getLong("durationMs") ?: 0L,
         )
     }
 

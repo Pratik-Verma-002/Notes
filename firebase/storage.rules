@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Chat media (images, video, audio, documents). Not used by the app yet; deployed now so uploads are private by default.
+// Chat media (images, video, audio, documents). Used by chat attachments and voice notes. Private to the two members of the chat.
 service firebase.storage {
   match /b/{bucket}/o {
     match /chat_media/{chatId}/{allPaths=**} {

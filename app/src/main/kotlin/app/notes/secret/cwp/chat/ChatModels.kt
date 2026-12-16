@@ -30,7 +30,37 @@ data class ChatMessage(
     val reactions: Map<String, String>,
     val deliveredAt: Long?,
     val readAt: Long?,
-)
+    /** "text", "image", "video", "audio" or "file". */
+    val type: String = "text",
+    /** Firebase Storage path of the attachment (chat_media/<chatId>/<id>). */
+    val mediaPath: String? = null,
+    val mediaMime: String? = null,
+    val mediaName: String? = null,
+    val mediaSize: Long = 0L,
+    /** Length of audio/voice messages. */
+    val durationMs: Long = 0L,
+) {
+    val isMedia: Boolean get() = type != "text"
+}
+
+/** Short text for chat lists and reply quotes. */
+fun ChatMessage.preview(): String = when {
+    deleted -> "Deleted message"
+    type == "image" -> "\uD83D\uDCF7 Photo"
+    type == "video" -> "\uD83C\uDFA5 Video"
+    type == "audio" -> if (durationMs > 0) "\uD83C\uDFA4 Voice message" else "\uD83C\uDFB5 Audio"
+    type == "file" -> "\uD83D\uDCCE ${mediaName ?: "File"}"
+    else -> text
+}
+
+const val MAX_MEDIA_BYTES = 25L * 1024 * 1024
+
+fun mediaKindFor(mime: String): String = when {
+    mime.startsWith("image/") -> "image"
+    mime.startsWith("video/") -> "video"
+    mime.startsWith("audio/") -> "audio"
+    else -> "file"
+}
 
 enum class MessageStatus { Sending, Sent, Delivered, Read }
 

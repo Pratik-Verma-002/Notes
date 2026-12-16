@@ -1,0 +1,11 @@
+{
+  "name": "notes-functions",
+  "private": true,
+  "version": "1.0.0",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/handler.test.js" },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "livekit-server-sdk": "^2.9.0"
+  }
+}

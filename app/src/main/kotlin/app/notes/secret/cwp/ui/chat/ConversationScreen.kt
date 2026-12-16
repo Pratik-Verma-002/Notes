@@ -3,6 +3,11 @@ package app.notes.secret.cwp.ui.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,11 +27,18 @@ import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +59,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import app.notes.secret.cwp.chat.VoiceRecorder
+import app.notes.secret.cwp.chat.preview
+import kotlinx.coroutines.delay
+import java.io.File
 import app.notes.secret.cwp.chat.ChatMessage
 import app.notes.secret.cwp.chat.ConversationViewModel
 import app.notes.secret.cwp.chat.MessageStatus
@@ -69,12 +86,14 @@ private fun timeOf(ms: Long): String =
 private fun dayOf(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
 
 @Composable
-fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit) {
+fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (video: Boolean) -> Unit = {}) {
     val messages by vm.messages.collectAsState()
     val profile by vm.profile.collectAsState()
     val replyTo by vm.replyTo.collectAsState()
     val editing by vm.editing.collectAsState()
     val error by vm.error.collectAsState()
+    val uploading by vm.uploading.collectAsState()
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     val name = profile?.fullName?.ifBlank { null } ?: profile?.username ?: "Chat"
@@ -104,6 +123,8 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit) {
                 Text(name, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 profile?.username?.let { Text("@$it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            IconButton(onClick = { onCall(false) }) { Icon(Icons.Outlined.Call, contentDescription = "Voice call", tint = BrandBlue) }
+            IconButton(onClick = { onCall(true) }) { Icon(Icons.Outlined.Videocam, contentDescription = "Video call", tint = BrandBlue) }
         }
 
         error?.let {
@@ -127,7 +148,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (newDay) DateChip(formatNoteDate(m.createdAt, withTime = false))
                     MessageRow(
-                        m = m, mine = m.senderId == vm.myUid, myUid = vm.myUid,
+                        m = m, vm = vm, mine = m.senderId == vm.myUid, myUid = vm.myUid,
                         onReact = { vm.react(m, it) }, onReply = { vm.reply(m) },
                         onEdit = { vm.startEdit(m) }, onDelete = { vm.delete(m) },
                     )
@@ -146,7 +167,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit) {
                 Box(Modifier.width(3.dp).height(32.dp).background(BrandBlue, CircleShape))
                 Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
                     Text(if (editing != null) "Editing message" else "Replying to ${if (banner.senderId == vm.myUid) "yourself" else name}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = BrandBlue)
-                    Text(banner.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(banner.preview(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = { if (editing != null) { vm.startEdit(null); draft = "" } else vm.reply(null) }) {
                     Icon(Icons.Filled.Close, contentDescription = "Cancel", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -154,9 +175,12 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit) {
             }
         }
 
+        if (uploading > 0) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
         Composer(
             text = draft, onChange = { draft = it },
             onSend = { vm.send(draft); draft = "" },
+            onPick = { uri -> vm.sendUri(context.contentResolver, uri) },
+            onVoice = { file, ms -> vm.sendVoice(file, ms) },
         )
     }
 }
@@ -175,6 +199,7 @@ private fun DateChip(text: String) {
 @Composable
 private fun MessageRow(
     m: ChatMessage,
+    vm: ConversationViewModel,
     mine: Boolean,
     myUid: String,
     onReact: (String) -> Unit,
@@ -190,7 +215,7 @@ private fun MessageRow(
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Box {
             Bubble(
-                m = m, mine = mine,
+                m = m, vm = vm, mine = mine,
                 modifier = Modifier.combinedClickable(
                     onClick = {},
                     onLongClick = { if (canAct) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true } },
@@ -213,12 +238,12 @@ private fun MessageRow(
                 },
                 actions = buildList {
                     add(MenuAction("Reply", Icons.AutoMirrored.Outlined.Reply) { onReply() })
-                    add(MenuAction("Copy", Icons.Outlined.ContentCopy) {
+                    if (!m.isMedia) add(MenuAction("Copy", Icons.Outlined.ContentCopy) {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("message", m.text))
                     })
                     if (mine) {
-                        add(MenuAction("Edit", Icons.Outlined.Edit) { onEdit() })
+                        if (!m.isMedia) add(MenuAction("Edit", Icons.Outlined.Edit) { onEdit() })
                         add(MenuAction("Delete for everyone", Icons.Outlined.Delete, danger = true) { onDelete() })
                     }
                 },
@@ -240,7 +265,7 @@ private fun MessageRow(
 }
 
 @Composable
-private fun Bubble(m: ChatMessage, mine: Boolean, modifier: Modifier = Modifier) {
+private fun Bubble(m: ChatMessage, vm: ConversationViewModel, mine: Boolean, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = if (mine) 4.dp else 18.dp, bottomStart = if (mine) 18.dp else 4.dp)
     val textColor = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
     val subtle = if (mine) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
@@ -260,6 +285,8 @@ private fun Bubble(m: ChatMessage, mine: Boolean, modifier: Modifier = Modifier)
         }
         if (m.deleted) {
             Text("This message was deleted", fontSize = 14.sp, fontStyle = FontStyle.Italic, color = subtle)
+        } else if (m.isMedia) {
+            MediaContent(m, vm, textColor, subtle)
         } else {
             Text(m.text, fontSize = 16.sp, lineHeight = 22.sp, color = textColor)
         }
@@ -279,13 +306,73 @@ private fun Bubble(m: ChatMessage, mine: Boolean, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun Composer(text: String, onChange: (String) -> Unit, onSend: () -> Unit) {
+private fun Composer(text: String, onChange: (String) -> Unit, onSend: () -> Unit, onPick: (Uri) -> Unit, onVoice: (File, Long) -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val recorder = remember { VoiceRecorder(context) }
+    var recording by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var menu by remember { mutableStateOf(false) }
+    var micError by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) onPick(uri) }
+
+    fun startRecording() {
+        micError = null
+        if (recorder.start()) recording = true else micError = "Couldn't start recording. Is the microphone in use?"
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else micError = "Allow the microphone to record voice messages."
+    }
+    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+    LaunchedEffect(recording) { while (recording) { elapsed = recorder.elapsedMs(); delay(200) } }
+
+    micError?.let { Text(it, color = DangerRed, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+
+    if (recording) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(modifier = Modifier.size(48.dp).clip(CircleShape).background(scheme.surfaceVariant).clickable { recorder.cancel(); recording = false }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Delete, contentDescription = "Discard recording", tint = DangerRed)
+            }
+            Row(
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(scheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(10.dp).background(DangerRed, CircleShape))
+                Text("Recording  %d:%02d".format(elapsed / 60000, (elapsed / 1000) % 60), color = scheme.onSurface, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
+            }
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).background(BrandBlue).clickable {
+                    recording = false
+                    val r = recorder.finish()
+                    if (r != null) onVoice(r.first, r.second) else micError = "Recording was too short."
+                },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice message", tint = Color.White, modifier = Modifier.size(22.dp)) }
+        }
+        return
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Box {
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).background(scheme.surfaceVariant).clickable { menu = true },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.AttachFile, contentDescription = "Attach", tint = scheme.onSurfaceVariant, modifier = Modifier.size(22.dp)) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Photo") }, onClick = { menu = false; picker.launch("image/*") })
+                DropdownMenuItem(text = { Text("Video") }, onClick = { menu = false; picker.launch("video/*") })
+                DropdownMenuItem(text = { Text("Audio") }, onClick = { menu = false; picker.launch("audio/*") })
+                DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; picker.launch("*/*") })
+            }
+        }
         Box(
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(scheme.surfaceVariant)
                 .border(1.dp, scheme.outlineVariant, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -298,12 +385,17 @@ private fun Composer(text: String, onChange: (String) -> Unit, onSend: () -> Uni
             )
             if (text.isEmpty()) Text("Message", color = scheme.onSurfaceVariant, fontSize = 16.sp)
         }
-        val enabled = text.isNotBlank()
+        val hasText = text.isNotBlank()
         Box(
-            modifier = Modifier.size(48.dp).clip(CircleShape)
-                .background(if (enabled) BrandBlue else scheme.surfaceVariant)
-                .clickable(enabled = enabled, onClick = onSend),
+            modifier = Modifier.size(48.dp).clip(CircleShape).background(BrandBlue).clickable {
+                if (hasText) onSend()
+                else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
+                else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = if (enabled) Color.White else scheme.onSurfaceVariant, modifier = Modifier.size(22.dp)) }
+        ) {
+            if (hasText) Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(22.dp))
+            else Icon(Icons.Filled.Mic, contentDescription = "Record voice message", tint = Color.White, modifier = Modifier.size(22.dp))
+        }
     }
 }

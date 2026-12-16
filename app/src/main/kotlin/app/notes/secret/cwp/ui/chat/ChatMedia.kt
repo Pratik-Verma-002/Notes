@@ -1,0 +1,176 @@
+package app.notes.secret.cwp.ui.chat
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import app.notes.secret.cwp.chat.ChatMessage
+import app.notes.secret.cwp.chat.ConversationViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private fun sizeText(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1024f / 1024f)
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes B"
+}
+
+private fun clock(ms: Long): String { val s = (ms / 1000).toInt(); return "%d:%02d".format(s / 60, s % 60) }
+
+private fun openWithApp(context: Context, file: File, mime: String?) {
+    try {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(intent, "Open with").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, "No app can open this file.", Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+        Toast.makeText(context, "Couldn't open the file.", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** The body of a bubble for image, video, audio/voice and file messages. */
+@Composable
+internal fun MediaContent(m: ChatMessage, vm: ConversationViewModel, textColor: Color, subtle: Color) {
+    when (m.type) {
+        "image" -> ImageContent(m, vm)
+        "audio" -> AudioContent(m, vm, textColor, subtle)
+        else -> FileContent(m, vm, textColor, subtle)
+    }
+}
+
+@Composable
+private fun ImageContent(m: ChatMessage, vm: ConversationViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var failed by remember(m.id) { mutableStateOf(false) }
+    val bitmap by produceState<Bitmap?>(null, m.id) {
+        val file = vm.mediaFile(m)
+        if (file == null) { failed = true; return@produceState }
+        value = withContext(Dispatchers.IO) {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, o)
+            var sample = 1
+            while (o.outWidth / (sample * 2) >= 900 && o.outHeight / (sample * 2) >= 900) sample *= 2
+            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+        if (value == null) failed = true
+    }
+    val shape = RoundedCornerShape(12.dp)
+    val b = bitmap
+    if (b != null) {
+        Image(
+            bitmap = b.asImageBitmap(), contentDescription = "Photo", contentScale = ContentScale.Fit,
+            modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 340.dp).clip(shape).clickable {
+                scope.launch { vm.mediaFile(m)?.let { openWithApp(context, it, m.mediaMime) } }
+            },
+        )
+    } else {
+        Box(modifier = Modifier.size(width = 220.dp, height = 150.dp).clip(shape).background(Color.Black.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+            if (failed) Text("Photo unavailable", fontSize = 13.sp, color = Color.Gray) else LinearProgressIndicator(modifier = Modifier.width(80.dp))
+        }
+    }
+}
+
+@Composable
+private fun AudioContent(m: ChatMessage, vm: ConversationViewModel, textColor: Color, subtle: Color) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var player by remember(m.id) { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(m.id) { mutableStateOf(false) }
+    var loading by remember(m.id) { mutableStateOf(false) }
+    var position by remember(m.id) { mutableIntStateOf(0) }
+    val total = if (m.durationMs > 0) m.durationMs.toInt() else (player?.duration ?: 0)
+    DisposableEffect(m.id) { onDispose { player?.release(); player = null } }
+    LaunchedEffect(playing) { while (playing) { position = player?.currentPosition ?: 0; delay(200) } }
+
+    Row(modifier = Modifier.widthIn(min = 200.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier.size(40.dp).clip(CircleShape).background(textColor.copy(alpha = 0.15f)).clickable(enabled = !loading) {
+                val p = player
+                if (p != null) {
+                    if (p.isPlaying) { p.pause(); playing = false } else { p.start(); playing = true }
+                } else {
+                    loading = true
+                    scope.launch {
+                        val file = vm.mediaFile(m)
+                        val mp = file?.let { f ->
+                            withContext(Dispatchers.IO) { runCatching { MediaPlayer().apply { setDataSource(f.path); prepare() } }.getOrNull() }
+                        }
+                        loading = false
+                        if (mp == null) { Toast.makeText(context, "Couldn't play this audio.", Toast.LENGTH_SHORT).show(); return@launch }
+                        mp.setOnCompletionListener { playing = false; position = 0; it.seekTo(0) }
+                        player = mp; mp.start(); playing = true
+                    }
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play", tint = textColor) }
+        Column(modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false)) {
+            LinearProgressIndicator(
+                progress = { if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.width(140.dp), color = textColor, trackColor = textColor.copy(alpha = 0.25f),
+            )
+            Text(
+                if (playing || position > 0) "${clock(position.toLong())} / ${clock(total.toLong())}" else if (total > 0) clock(total.toLong()) else (m.mediaName ?: "Audio"),
+                fontSize = 11.sp, color = subtle, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FileContent(m: ChatMessage, vm: ConversationViewModel, textColor: Color, subtle: Color) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember(m.id) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.widthIn(min = 200.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = !busy) {
+            busy = true
+            scope.launch {
+                val f = vm.mediaFile(m)
+                busy = false
+                if (f != null) openWithApp(context, f, m.mediaMime) else Toast.makeText(context, "Couldn't download the file.", Toast.LENGTH_SHORT).show()
+            }
+        }.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (m.type == "video") Icons.Outlined.PlayCircle else Icons.Outlined.Description, contentDescription = null, tint = textColor, modifier = Modifier.size(36.dp))
+        Column(modifier = Modifier.padding(start = 10.dp)) {
+            Text(m.mediaName ?: if (m.type == "video") "Video" else "File", color = textColor, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+            Text(if (busy) "Downloading…" else sizeText(m.mediaSize) + if (m.type == "video") " • tap to play" else " • tap to open", color = subtle, fontSize = 11.sp)
+        }
+    }
+}

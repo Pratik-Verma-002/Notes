@@ -78,9 +78,14 @@ service cloud.firestore {
         allow create: if signedIn()
                       && request.auth.uid in chatMembers()
                       && request.resource.data.senderId == request.auth.uid
-                      && request.resource.data.type == 'text'
-                      && isString(request.resource.data.text, 1, 4000)
-                      && request.resource.data.createdAt == request.time;
+                      && request.resource.data.createdAt == request.time
+                      && (
+                           (request.resource.data.type == 'text' && isString(request.resource.data.text, 1, 4000))
+                        || (request.resource.data.type in ['image', 'video', 'audio', 'file']
+                            && isString(request.resource.data.text, 0, 4000)
+                            && request.resource.data.mediaPath is string
+                            && request.resource.data.mediaPath.matches('chat_media/' + chatId + '/.*'))
+                         );
 
         // The sender can edit or soft-delete their own message. The other member can only mark it delivered/read.
         allow update: if signedIn() && request.auth.uid in chatMembers() && (
@@ -91,6 +96,25 @@ service cloud.firestore {
                       );
         allow delete: if false;
       }
+    }
+
+    // ---- audio / video calls (media goes through LiveKit; this document is only the ringing signal) ------------
+    match /calls/{callId} {
+      function isParty(d) { return d.callerId == request.auth.uid || d.calleeId == request.auth.uid; }
+      allow get: if signedIn() && isParty(resource.data);
+      allow list: if signedIn() && isParty(resource.data);
+      allow create: if signedIn()
+                    && request.resource.data.keys().hasOnly(['callerId', 'calleeId', 'chatId', 'video', 'status', 'createdAt'])
+                    && request.resource.data.callerId == request.auth.uid
+                    && request.resource.data.status == 'ringing'
+                    && request.resource.data.video is bool
+                    && request.resource.data.createdAt == request.time
+                    && get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.participants.hasAll([request.resource.data.callerId, request.resource.data.calleeId]);
+      // Either side can answer, decline or hang up. Nothing else may change.
+      allow update: if signedIn() && isParty(resource.data)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answeredAt', 'endedAt'])
+                    && request.resource.data.status in ['accepted', 'declined', 'ended', 'missed'];
+      allow delete: if false;
     }
 
     // ---- Remote UI configuration (managed from the admin panel) ------------------------------------------------

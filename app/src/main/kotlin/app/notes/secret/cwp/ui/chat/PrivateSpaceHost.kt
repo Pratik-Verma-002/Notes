@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +35,11 @@ import app.notes.secret.cwp.ui.SectionCard
 import app.notes.secret.cwp.ui.glass.GlassButton
 import app.notes.secret.cwp.ui.glass.GlassButtonStyle
 import app.notes.secret.cwp.ui.privatespace.SecureWindow
+import app.notes.secret.cwp.call.CallRepository
+import app.notes.secret.cwp.ui.call.CallRequest
+import app.notes.secret.cwp.ui.call.CallScreen
 import kotlinx.coroutines.delay
+import java.io.File
 
 /**
  * The Private Space: a separate app inside the app with its own back stack (routes: "home", "new", "settings",
@@ -69,6 +74,22 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
         viewModelStoreOwner = owner, key = "chat-list",
         factory = viewModelFactory { initializer { ChatListViewModel(repo, account.uid) } },
     )
+
+    // ---- calls: the ringing listener and the call screen live here, above the chat back stack ----------------------
+    val appContext = LocalContext.current.applicationContext
+    val callRepo = remember(account.uid) { CallRepository(account.uid) }
+    var activeCall by remember { mutableStateOf<CallRequest?>(null) }
+    LaunchedEffect(callRepo) {
+        callRepo.incoming().collect { info ->
+            if (info != null && activeCall == null) {
+                val caller = runCatching { repo.profile(info.callerId) }.getOrNull()
+                val name = caller?.fullName?.ifBlank { null } ?: caller?.username ?: "Someone"
+                activeCall = CallRequest(info.chatId, info.callerId, name, info.video, info)
+            }
+        }
+    }
+    // A call can last longer than the inactivity timeout; it must not lock the space (and drop the call) while it is open.
+    LaunchedEffect(activeCall) { while (activeCall != null) { session.touch(); delay(5000) } }
 
     var stack by rememberSaveable { mutableStateOf("home") }
     val routes = stack.split("|")
@@ -110,14 +131,29 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
                     val otherUid = parts[2]
                     val convVm: ConversationViewModel = viewModel(
                         viewModelStoreOwner = owner, key = "chat-$chatId",
-                        factory = viewModelFactory { initializer { ConversationViewModel(repo, chatId, otherUid, account.uid) } },
+                        factory = viewModelFactory {
+                            initializer { ConversationViewModel(repo, chatId, otherUid, account.uid, File(appContext.cacheDir, "chat_media/$chatId")) }
+                        },
                     )
-                    ConversationScreen(vm = convVm, onBack = { pop() })
+                    ConversationScreen(
+                        vm = convVm, onBack = { pop() },
+                        onCall = { video ->
+                            if (activeCall == null) {
+                                val p = convVm.profile.value
+                                val name = p?.fullName?.ifBlank { null } ?: p?.username ?: "Chat"
+                                activeCall = CallRequest(chatId, otherUid, name, video)
+                            }
+                        },
+                    )
                 } else {
                     LaunchedEffect(route) { pop() }
                 }
             }
             else -> LaunchedEffect(route) { pop() }
+        }
+        activeCall?.let { req ->
+            // key(): a new call always gets a fresh screen (and a fresh LiveKit session).
+            key(req) { CallScreen(callRepo, account.uid, req, onClose = { activeCall = null }) }
         }
     }
 }
@@ -148,7 +184,7 @@ private fun ChatSettingsScreen(pinStore: PinStore, onBack: () -> Unit, onLockNow
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("\u2022 Opening this space needs your fingerprint and your 6-digit passcode.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("\u2022 The passcode never leaves this phone and is never stored as text.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("\u2022 Messages are sent over an encrypted connection and stored in Firebase, readable only by the two people in the chat.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("\u2022 Messages and attachments are sent over an encrypted connection and stored in Firebase, readable only by the two people in the chat. Calls are encrypted in transit.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("\u2022 Messages are NOT end-to-end encrypted yet, so they are not hidden from the service provider.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

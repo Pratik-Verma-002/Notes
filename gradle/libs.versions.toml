@@ -30,6 +30,9 @@ playServicesAuth = "21.4.0"
 okhttp = "5.1.0"
 workManager = "2.10.3"
 
+# Calls (LiveKit Cloud). If Gradle cannot resolve this version, use the latest 2.x from https://github.com/livekit/client-sdk-android/releases
+livekit = "2.5.0"
+
 [libraries]
 #Compose and relative libraries version management
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -51,7 +54,11 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
+firebase-storage = { group = "com.google.firebase", name = "firebase-storage" }
 firebase-config = { group = "com.google.firebase", name = "firebase-config" }
+
+#LiveKit (audio/video calls)
+livekit-android = { group = "io.livekit", name = "livekit-android", version.ref = "livekit" }
 
 #Fingerprint (BiometricPrompt). Fragment is pinned newer than biometric's own dependency so it works with current activity/lifecycle.
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version = "1.1.0" }
