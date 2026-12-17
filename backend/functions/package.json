@@ -1,7 +1,7 @@
 {
   "name": "notes-app-admin-functions",
   "private": true,
-  "engines": { "node": "20" },
+  "engines": { "node": "26.x" },
   "main": "index.js",
   "scripts": { "test": "node --test lib.test.js" },
   "dependencies": {
