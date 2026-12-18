@@ -1,0 +1,38 @@
+name: Apply patch
+
+# One-time helper: unpacks patch.zip (uploaded to the repo root) into the project, commits the result,
+# then starts the Android Release build. Run it from the Actions tab -> "Apply patch" -> Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack patch.zip
+        run: |
+          test -f patch.zip || { echo "patch.zip was not found in the repository root"; exit 1; }
+          rm -rf _patch && mkdir _patch
+          unzip -q -o patch.zip -d _patch
+          cp -r _patch/files/. .
+          if [ -f _patch/delete.txt ]; then xargs -a _patch/delete.txt -r rm -f; fi
+          rm -rf _patch patch.zip
+
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Apply update patch" || echo "Nothing to commit"
+          git push
+
+      - name: Start the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run android-release.yml --ref "${{ github.ref_name }}"
