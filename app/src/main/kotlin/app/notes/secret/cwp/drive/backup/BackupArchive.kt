@@ -22,6 +22,9 @@ data class BackupManifest(
     val noteCount: Int = 0,
     val folderCount: Int = 0,
     val attachmentCount: Int = 0,
+    val chatCount: Int = 0,
+    val messageCount: Int = 0,
+    val audioCount: Int = 0,
     val entries: List<ManifestEntry> = emptyList(),
 ) {
     companion object { const val CURRENT_FORMAT = 1 }

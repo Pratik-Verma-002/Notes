@@ -37,6 +37,9 @@ import app.notes.secret.cwp.ui.glass.GlassButtonStyle
 import app.notes.secret.cwp.ui.privatespace.SecureWindow
 import app.notes.secret.cwp.call.CallRepository
 import app.notes.secret.cwp.ui.call.CallRequest
+import app.notes.secret.cwp.chat.CallsViewModel
+import app.notes.secret.cwp.chat.ChatArchive
+import app.notes.secret.cwp.chat.UpdatesViewModel
 import app.notes.secret.cwp.ui.call.CallScreen
 import kotlinx.coroutines.delay
 import java.io.File
@@ -79,6 +82,15 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
     val appContext = LocalContext.current.applicationContext
     val callRepo = remember(account.uid) { CallRepository(account.uid) }
     var activeCall by remember { mutableStateOf<CallRequest?>(null) }
+    val callsVm: CallsViewModel = viewModel(
+        viewModelStoreOwner = owner, key = "calls",
+        factory = viewModelFactory { initializer { CallsViewModel(callRepo) } },
+    )
+    val updatesVm: UpdatesViewModel = viewModel(
+        viewModelStoreOwner = owner, key = "updates",
+        factory = viewModelFactory { initializer { UpdatesViewModel(repo, listVm.chats, account.uid) } },
+    )
+    val archive = remember(account.uid) { ChatArchive(File(appContext.filesDir, "users/${account.uid}/chat_archive"), "chat_archive_key_${account.uid}") }
     LaunchedEffect(callRepo) {
         callRepo.incoming().collect { info ->
             if (info != null && activeCall == null) {
@@ -111,12 +123,13 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
         },
     ) {
         when {
-            route == "home" -> ChatHomeScreen(
-                vm = listVm,
+            route == "home" -> PrivateHomeShell(
+                listVm = listVm, callsVm = callsVm, updatesVm = updatesVm,
                 onOpenChat = { c -> push("chat:${c.id}:${c.otherUid}") },
                 onNewChat = { push("new") },
                 onSettings = { push("settings") },
                 onExitToNotes = onExit,
+                onCall = { chatId, peerUid, name, video -> if (activeCall == null) activeCall = CallRequest(chatId, peerUid, name, video) },
             )
             route == "new" -> NewChatScreen(
                 vm = listVm,
@@ -132,7 +145,7 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
                     val convVm: ConversationViewModel = viewModel(
                         viewModelStoreOwner = owner, key = "chat-$chatId",
                         factory = viewModelFactory {
-                            initializer { ConversationViewModel(repo, chatId, otherUid, account.uid, File(appContext.cacheDir, "chat_media/$chatId")) }
+                            initializer { ConversationViewModel(repo, chatId, otherUid, account.uid, File(appContext.cacheDir, "chat_media/$chatId"), archive) }
                         },
                     )
                     ConversationScreen(
@@ -183,7 +196,7 @@ private fun ChatSettingsScreen(pinStore: PinStore, onBack: () -> Unit, onLockNow
             SectionCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("\u2022 Opening this space needs your fingerprint and your 6-digit passcode.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("\u2022 The passcode never leaves this phone and is never stored as text.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("\u2022 Your passcode is never stored as text. Only a scrambled (hashed) check value is kept, on this phone and on your account, so it survives a reinstall.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("\u2022 Messages and attachments are sent over an encrypted connection and stored in Firebase, readable only by the two people in the chat. Calls are encrypted in transit.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("\u2022 Messages are NOT end-to-end encrypted yet, so they are not hidden from the service provider.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

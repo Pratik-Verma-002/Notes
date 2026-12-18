@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -104,6 +105,8 @@ class ConversationViewModel(
     val myUid: String,
     /** Cache folder for downloaded attachments. Wiped when the conversation closes so no private media stays on disk. */
     private val mediaDir: File,
+    /** History restored from a Drive backup (optional). */
+    private val archive: ChatArchive? = null,
 ) : ViewModel() {
     private val _uploading = MutableStateFlow(0)
     /** Number of attachments currently uploading. */
@@ -112,18 +115,34 @@ class ConversationViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _loaded = MutableStateFlow(false)
+    /** False until the first page has arrived (or failed), so the screen can show a loading skeleton. */
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
     private val live: StateFlow<List<ChatMessage>> = repo.latestMessages(chatId)
-        .catch { _error.value = "Couldn't load messages."; emit(emptyList()) }
+        .onEach { _loaded.value = true }
+        .catch { _error.value = "Couldn't load messages."; _loaded.value = true; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private var prefetched = false
 
     private val older = MutableStateFlow<List<ChatMessage>>(emptyList())
+    private val archived = MutableStateFlow<List<ChatMessage>>(emptyList())
     private val _endReached = MutableStateFlow(false)
     private var loadingOlder = false
 
+    private val _loadingOlderState = MutableStateFlow(false)
+    val loadingOlderMessages: StateFlow<Boolean> = _loadingOlderState.asStateFlow()
+
+    private val _olderFailed = MutableStateFlow(false)
+    /** Loading older messages failed: the list shows a "Tap to retry" row instead of an error message. */
+    val olderFailed: StateFlow<Boolean> = _olderFailed.asStateFlow()
+
+    val endReached: StateFlow<Boolean> = _endReached.asStateFlow()
+
     /** Newest first. */
-    val messages: StateFlow<List<ChatMessage>> = combine(live, older) { l, o ->
-        val ids = l.map { it.id }.toSet()
-        (l + o.filter { it.id !in ids }).sortedByDescending { it.createdAt }
+    val messages: StateFlow<List<ChatMessage>> = combine(live, older, archived) { l, o, a ->
+        val seen = HashSet<String>()
+        (l + o + a).filter { seen.add(it.id) }.sortedByDescending { it.createdAt }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _profile = MutableStateFlow<PublicProfile?>(null)
@@ -136,9 +155,17 @@ class ConversationViewModel(
 
     init {
         viewModelScope.launch { _profile.value = runCatching { repo.profile(otherUid) }.getOrNull() }
+        if (archive != null) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { archived.value = runCatching { archive.messages(chatId) }.getOrDefault(emptyList()) }
+        }
         viewModelScope.launch {
             // The conversation is open: everything from the other person is delivered and read.
             live.collect { list ->
+                if (!prefetched && _loaded.value && list.isNotEmpty()) {
+                    prefetched = true
+                    // The first page is in (possibly from the cache): quietly fetch the next one too.
+                    loadOlder()
+                }
                 runCatching { repo.markIncoming(chatId, list, read = true) }
                 if (list.any { it.senderId != myUid }) runCatching { repo.resetUnread(chatId) }
             }
@@ -146,20 +173,31 @@ class ConversationViewModel(
     }
 
     fun loadOlder() {
-        val oldest = messages.value.lastOrNull() ?: return
+        val oldest = live.value.lastOrNull { !it.pending } ?: messages.value.lastOrNull { !it.pending } ?: return
+        val from = (older.value.lastOrNull() ?: oldest)
         if (loadingOlder || _endReached.value) return
         loadingOlder = true
+        _loadingOlderState.value = true
+        _olderFailed.value = false
         viewModelScope.launch {
             try {
-                val page = repo.older(chatId, oldest.id)
+                val page = repo.older(chatId, from)
                 if (page.size < CHAT_PAGE_SIZE) _endReached.value = true
                 older.value = older.value + page
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _error.value = "Couldn't load older messages."
+                _olderFailed.value = true
             } finally {
                 loadingOlder = false
+                _loadingOlderState.value = false
             }
         }
+    }
+
+    fun retryOlder() {
+        _olderFailed.value = false
+        loadOlder()
     }
 
     fun reply(m: ChatMessage?) { _replyTo.value = m; if (m != null) _editing.value = null }
@@ -219,7 +257,10 @@ class ConversationViewModel(
     }
 
     /** Downloads an attachment (cached for this conversation) and returns the file. */
-    suspend fun mediaFile(m: ChatMessage): File? = try { repo.downloadMedia(m, mediaDir) } catch (e: Exception) { null }
+    suspend fun mediaFile(m: ChatMessage): File? {
+        archive?.mediaFile(chatId, m.id, mediaDir)?.let { return it }
+        return try { repo.downloadMedia(m, mediaDir) } catch (e: Exception) { null }
+    }
 
     override fun onCleared() {
         mediaDir.deleteRecursively()

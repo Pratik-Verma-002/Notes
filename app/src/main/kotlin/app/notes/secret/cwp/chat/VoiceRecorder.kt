@@ -16,6 +16,12 @@ class VoiceRecorder(private val context: Context) {
 
     fun elapsedMs(): Long = if (recorder == null) 0L else SystemClock.elapsedRealtime() - startedAt
 
+    /** Current loudness 0..1 for the live waveform (0 when idle). */
+    fun amplitude(): Float {
+        val r = recorder ?: return 0f
+        return try { Math.sqrt((r.maxAmplitude / 32767.0).coerceIn(0.0, 1.0)).toFloat() } catch (e: Exception) { 0f }
+    }
+
     /** @return false when the microphone is unavailable (busy, no permission). */
     fun start(): Boolean {
         if (recorder != null) return true

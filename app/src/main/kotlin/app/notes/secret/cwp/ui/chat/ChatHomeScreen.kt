@@ -72,6 +72,8 @@ fun ChatHomeScreen(
     onNewChat: () -> Unit,
     onSettings: () -> Unit,
     onExitToNotes: () -> Unit,
+    /** True when shown as a tab above the bottom bar: it then only pads for the status bar. */
+    embedded: Boolean = false,
 ) {
     val chats by vm.chats.collectAsState()
     val profiles by vm.profiles.collectAsState()
@@ -89,7 +91,7 @@ fun ChatHomeScreen(
         }
         .sortedWith(compareByDescending<ChatSummary> { it.pinned }.thenByDescending { it.updatedAt })
 
-    Column(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp)) {
+    Column(modifier = Modifier.fillMaxSize().then(if (embedded) Modifier.statusBarsPadding() else Modifier.systemBarsPadding()).padding(horizontal = 16.dp)) {
         Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Private Chat", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
             GlassIconButton(Icons.Outlined.Add, "New chat", onNewChat, tint = BrandBlue)

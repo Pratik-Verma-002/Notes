@@ -40,7 +40,11 @@ import app.notes.secret.cwp.auth.AuthException
 import app.notes.secret.cwp.auth.AuthRepository
 import app.notes.secret.cwp.privatespace.PinCheck
 import app.notes.secret.cwp.privatespace.PinPolicy
+import app.notes.secret.cwp.privatespace.PinRecord
+import app.notes.secret.cwp.privatespace.PinRemote
 import app.notes.secret.cwp.privatespace.PinStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import app.notes.secret.cwp.privatespace.PrivateSpaceSession
 import app.notes.secret.cwp.ui.AppDialog
 import app.notes.secret.cwp.ui.DangerRed
@@ -96,10 +100,37 @@ fun PinFlowScreen(
     var busy by remember { mutableStateOf(false) }
     var lockMs by remember { mutableLongStateOf(store.lockRemainingMs()) }
     var showReset by remember { mutableStateOf(false) }
+    val remote = remember(store.uid) { PinRemote(store.uid) }
     var resetReason by remember { mutableStateOf("") }
     val shake = remember { Animatable(0f) }
     var shakeTick by remember { mutableIntStateOf(0) }
 
+    // New phone or reinstalled app: the passcode lives on the account, so ask for it instead of creating a new one.
+    LaunchedEffect(Unit) {
+        if (!store.isPinSet()) {
+            busy = true
+            var record: PinRecord? = null
+            var reached = false
+            for (attempt in 0 until 3) {
+                try {
+                    record = kotlinx.coroutines.withTimeout(6000) { remote.fetch() }
+                    reached = true
+                    break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    if (e is kotlinx.coroutines.TimeoutCancellationException) { if (attempt < 2) delay(1200) } else throw e
+                } catch (e: Exception) {
+                    if (attempt < 2) delay(1200)
+                }
+            }
+            val found = record
+            if (found != null) {
+                store.restore(found); step = Step.Enter.name
+            } else if (!reached) {
+                message = "Couldn't check for your saved passcode (no connection). If you have one, connect to the internet and reopen this page."
+            }
+            busy = false
+        }
+    }
     // The PIN page is only reachable right after a successful fingerprint scan.
     LaunchedEffect(Unit) { if (!session.hasBiometric() && !session.unlocked.value) onCancel() }
     // After process recreation the first entry of the "confirm" step is gone: start over.
@@ -163,7 +194,9 @@ fun PinFlowScreen(
                             fail("The two passcodes didn't match. Start again.")
                         } else {
                             busy = true
-                            withContext(Dispatchers.Default) { store.setPin(chars.copyOf()) }
+                            val record = withContext(Dispatchers.Default) { store.setPin(chars.copyOf()) }
+                            // Keep a copy on the account. If the phone is offline the write is queued and sent later.
+                            runCatching { withTimeoutOrNull(5000) { remote.save(record) } }
                             first?.fill('0'); first = null
                             succeed()
                         }
@@ -173,7 +206,17 @@ fun PinFlowScreen(
                         val result = withContext(Dispatchers.Default) { store.verify(chars.copyOf()) }
                         busy = false
                         when (result) {
-                            PinCheck.Ok -> succeed()
+                            PinCheck.Ok -> {
+                                // Passcodes set before this update only exist on this phone: copy them to the account once.
+                                val uid = store.uid
+                                CoroutineScope(Dispatchers.IO).launch {
+                                    runCatching {
+                                        val rec = store.record()
+                                        if (rec != null && withTimeoutOrNull(5000) { remote.fetch() } == null) withTimeoutOrNull(5000) { remote.save(rec) }
+                                    }
+                                }
+                                succeed()
+                            }
                             is PinCheck.Wrong -> {
                                 lockMs = store.lockRemainingMs()
                                 fail(if (result.lockedForMs > 0) "Wrong passcode. Keypad locked for a while." else "Wrong passcode. Try again.")

@@ -52,6 +52,23 @@ class NotesViewModel(app: Application, account: Account) : AndroidViewModel(app)
     private val attachmentStore = AttachmentStore(File(userDir, "attachments"))
     val settings = AppSettings(app, account.uid).also { it.seedProfile(account.name, account.email) }
 
+    /** Folder that holds this account's attachment files (used by backup and restore). */
+    val attachmentsDirectory: File get() = File(userDir, "attachments")
+
+    /** Adds notes from a restored backup: new ones are added, existing ones are replaced only if the backup copy is newer. */
+    suspend fun mergeRestoredNotes(restored: List<Note>) {
+        repo.mutate { current ->
+            val byId = current.associateBy { it.id }
+            val merged = current.toMutableList()
+            for (n in restored) {
+                val existing = byId[n.id]
+                if (existing == null) merged += n
+                else if (n.updatedAt > existing.updatedAt) merged[merged.indexOfFirst { it.id == n.id }] = n
+            }
+            merged
+        }
+    }
+
     /** Every note, including archived and trashed. Screens filter what they need. */
     val allNotes: StateFlow<List<Note>> = repo.notes
 

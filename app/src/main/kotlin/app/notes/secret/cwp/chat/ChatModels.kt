@@ -76,3 +76,8 @@ fun chatIdFor(a: String, b: String): String = if (a < b) "${a}_$b" else "${b}_$a
 
 const val CHAT_PAGE_SIZE = 30L
 val QUICK_REACTIONS = listOf("\uD83D\uDC4D", "\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDE2E", "\uD83D\uDE22", "\uD83D\uDE4F")
+
+const val STATUS_LIFETIME_MS = 24L * 60 * 60 * 1000
+
+/** A 24-hour text update shown in the Updates tab. */
+data class StatusPost(val id: String, val ownerUid: String, val text: String, val colorIndex: Int, val createdAt: Long)

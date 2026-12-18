@@ -145,6 +145,34 @@ service cloud.firestore {
                    && request.resource.data.json is string && request.resource.data.json.size() < 60000;
     }
 
+
+    // Passcode verifier (salt + PBKDF2 hash, never the passcode). Only its owner can read or write it, so a reinstalled
+    // app can ask for the existing passcode instead of making a new one.
+    match /pinVault/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+                            && request.resource.data.keys().hasOnly(['salt', 'verifier', 'iterations', 'updatedAt'])
+                            && isString(request.resource.data.salt, 8, 128)
+                            && isString(request.resource.data.verifier, 16, 256)
+                            && request.resource.data.iterations is int;
+      allow delete: if isOwner(uid);
+    }
+
+    // 24-hour text updates (the Updates tab). Visible to the owner and to anyone who shares a chat with them.
+    match /statuses/{ownerUid}/items/{itemId} {
+      function chatBetween(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+      allow read: if isOwner(ownerUid)
+                  || (signedIn() && exists(/databases/$(database)/documents/chats/$(chatBetween(request.auth.uid, ownerUid))));
+      allow create: if isOwner(ownerUid)
+                    && request.resource.data.keys().hasOnly(['text', 'color', 'createdAt', 'expiresAt'])
+                    && isString(request.resource.data.text, 1, 500)
+                    && request.resource.data.color is int
+                    && request.resource.data.createdAt == request.time
+                    && request.resource.data.expiresAt is timestamp;
+      allow update: if false;
+      allow delete: if isOwner(ownerUid);
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }

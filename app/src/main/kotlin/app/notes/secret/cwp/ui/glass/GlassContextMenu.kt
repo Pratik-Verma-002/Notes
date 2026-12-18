@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,7 +35,6 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.notes.secret.cwp.ui.DangerRed
 import app.notes.secret.cwp.ui.isDarkColors
-import app.notes.secret.cwp.ui.softShadow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 
@@ -73,37 +74,48 @@ fun GlassContextMenu(
         }
     }
     val dark = isDarkColors
-    val shape = RoundedCornerShape(22.dp)
+    val cardColor = if (dark) Color(0xFF242427) else Color.White
+    val borderColor = if (dark) Color.White.copy(alpha = 0.10f) else Color(0xFFE3E8F2)
+    val actionShape = RoundedCornerShape(18.dp)
+    val headerShape = RoundedCornerShape(28.dp)
     Popup(
-        popupPositionProvider = AnchoredAbove(alignEnd, gapPx = 16),
+        popupPositionProvider = AnchoredAbove(alignEnd, gapPx = 4),
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
+        // The outer padding leaves room inside the popup window for the shadow, so it is not cut off into square corners.
         Column(
             modifier = Modifier
                 .graphicsLayer {
                     scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value
                     transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 1f)
                 }
-                .widthIn(min = 200.dp, max = 280.dp)
-                .softShadow(shape)
-                .clip(shape)
-                .background(if (dark) Color(0xFF1C1C1E).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.94f))
-                .border(1.dp, if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFE3E8F2), shape)
-                .padding(vertical = 6.dp),
+                .padding(12.dp)
+                .widthIn(max = 244.dp),
+            horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (header != null) {
-                header()
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Box(
+                    modifier = Modifier.shadow(6.dp, headerShape, clip = false).clip(headerShape).background(cardColor)
+                        .border(1.dp, borderColor, headerShape).padding(horizontal = 4.dp, vertical = 2.dp),
+                ) { header() }
             }
-            actions.forEach { a ->
-                val tint = if (a.danger) DangerRed else MaterialTheme.colorScheme.onSurface
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { onDismiss(); a.onClick() }.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(a.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                    Text(a.label, color = tint, fontSize = 15.sp, modifier = Modifier.padding(start = 14.dp))
+            Column(
+                modifier = Modifier.width(IntrinsicSize.Max).widthIn(min = 176.dp)
+                    .shadow(8.dp, actionShape, clip = false).clip(actionShape).background(cardColor)
+                    .border(1.dp, borderColor, actionShape).padding(vertical = 4.dp),
+            ) {
+                actions.forEachIndexed { i, a ->
+                    val tint = if (a.danger) DangerRed else MaterialTheme.colorScheme.onSurface
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onDismiss(); a.onClick() }.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(a.icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+                        Text(a.label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+                    }
+                    if (i < actions.lastIndex) HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
             }
         }

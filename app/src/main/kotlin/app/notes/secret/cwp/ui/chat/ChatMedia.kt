@@ -7,7 +7,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -93,13 +101,14 @@ private fun ImageContent(m: ChatMessage, vm: ConversationViewModel) {
     if (b != null) {
         Image(
             bitmap = b.asImageBitmap(), contentDescription = "Photo", contentScale = ContentScale.Fit,
-            modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 340.dp).clip(shape).clickable {
+            modifier = Modifier.widthIn(max = LocalBubbleMax.current - 26.dp).heightIn(max = 340.dp).clip(shape).clickable {
                 scope.launch { vm.mediaFile(m)?.let { openWithApp(context, it, m.mediaMime) } }
             },
         )
     } else {
-        Box(modifier = Modifier.size(width = 220.dp, height = 150.dp).clip(shape).background(Color.Black.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
-            if (failed) Text("Photo unavailable", fontSize = 13.sp, color = Color.Gray) else LinearProgressIndicator(modifier = Modifier.width(80.dp))
+        val shimmer = shimmerBrush()
+        Box(modifier = Modifier.size(width = minOf(220.dp, LocalBubbleMax.current - 26.dp), height = 150.dp).clip(shape).background(if (failed) SolidColor(Color.Black.copy(alpha = 0.08f)) else shimmer), contentAlignment = Alignment.Center) {
+            if (failed) Text("Photo unavailable", fontSize = 13.sp, color = Color.Gray)
         }
     }
 }
@@ -116,9 +125,10 @@ private fun AudioContent(m: ChatMessage, vm: ConversationViewModel, textColor: C
     DisposableEffect(m.id) { onDispose { player?.release(); player = null } }
     LaunchedEffect(playing) { while (playing) { position = player?.currentPosition ?: 0; delay(200) } }
 
-    Row(modifier = Modifier.widthIn(min = 200.dp), verticalAlignment = Alignment.CenterVertically) {
+    val rowWidth = minOf(250.dp, LocalBubbleMax.current - 26.dp)
+    Row(modifier = Modifier.width(rowWidth), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            modifier = Modifier.size(40.dp).clip(CircleShape).background(textColor.copy(alpha = 0.15f)).clickable(enabled = !loading) {
+            modifier = Modifier.size(42.dp).clip(CircleShape).background(textColor.copy(alpha = 0.18f)).clickable(enabled = !loading) {
                 val p = player
                 if (p != null) {
                     if (p.isPlaying) { p.pause(); playing = false } else { p.start(); playing = true }
@@ -137,15 +147,48 @@ private fun AudioContent(m: ChatMessage, vm: ConversationViewModel, textColor: C
                 }
             },
             contentAlignment = Alignment.Center,
-        ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play", tint = textColor) }
-        Column(modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false)) {
-            LinearProgressIndicator(
-                progress = { if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.width(140.dp), color = textColor, trackColor = textColor.copy(alpha = 0.25f),
+        ) {
+            if (loading) BrandSpinner(20.dp, textColor)
+            else Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play", tint = textColor, modifier = Modifier.size(26.dp))
+        }
+        Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
+            WaveBars(
+                seed = m.id, progress = if (total > 0) (position.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                played = textColor, idle = textColor.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxWidth().height(30.dp).pointerInput(player) {
+                    detectTapGestures { off ->
+                        val p = player ?: return@detectTapGestures
+                        val f = (off.x / size.width).coerceIn(0f, 1f)
+                        runCatching { p.seekTo((f * p.duration).toInt()); position = p.currentPosition }
+                    }
+                },
             )
             Text(
                 if (playing || position > 0) "${clock(position.toLong())} / ${clock(total.toLong())}" else if (total > 0) clock(total.toLong()) else (m.mediaName ?: "Audio"),
-                fontSize = 11.sp, color = subtle, modifier = Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = subtle, modifier = Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Fixed pseudo-random bars (stable per message) that fill with the playback position, like a voice-note waveform. */
+@Composable
+private fun WaveBars(seed: String, progress: Float, played: Color, idle: Color, modifier: Modifier) {
+    val bars = remember(seed) {
+        val r = java.util.Random(seed.hashCode().toLong())
+        List(34) { 0.22f + r.nextFloat() * 0.78f }
+    }
+    Canvas(modifier) {
+        val n = bars.size
+        val gap = 2.dp.toPx()
+        val barW = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
+        bars.forEachIndexed { i, h ->
+            val frac = (i + 0.5f) / n
+            val bh = size.height * h
+            drawRoundRect(
+                color = if (frac <= progress) played else idle,
+                topLeft = Offset(i * (barW + gap), (size.height - bh) / 2f),
+                size = Size(barW, bh), cornerRadius = CornerRadius(barW / 2f, barW / 2f),
             )
         }
     }
@@ -157,7 +200,7 @@ private fun FileContent(m: ChatMessage, vm: ConversationViewModel, textColor: Co
     val scope = rememberCoroutineScope()
     var busy by remember(m.id) { mutableStateOf(false) }
     Row(
-        modifier = Modifier.widthIn(min = 200.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = !busy) {
+        modifier = Modifier.widthIn(min = minOf(200.dp, LocalBubbleMax.current - 26.dp)).clip(RoundedCornerShape(10.dp)).clickable(enabled = !busy) {
             busy = true
             scope.launch {
                 val f = vm.mediaFile(m)

@@ -5,6 +5,9 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -97,12 +100,91 @@ class ChatRepository(private val myUid: String) {
         awaitClose { reg.remove() }
     }
 
-    /** The page of messages older than [oldestId]. */
-    suspend fun older(chatId: String, oldestId: String): List<ChatMessage> {
-        val anchor = messages(chatId).document(oldestId).get().await()
-        if (!anchor.exists()) return emptyList()
-        val snap = messages(chatId).orderBy("createdAt", Query.Direction.DESCENDING).startAfter(anchor).limit(CHAT_PAGE_SIZE).get().await()
+    /**
+     * The page of messages older than [oldest]. The cursor is the message's timestamp (no extra document read), and a
+     * freshly started app that has not reached the server yet gets a few automatic retries instead of an error.
+     */
+    suspend fun older(chatId: String, oldest: ChatMessage): List<ChatMessage> {
+        val cursor = com.google.firebase.Timestamp(java.util.Date(oldest.createdAt))
+        val query = messages(chatId).orderBy("createdAt", Query.Direction.DESCENDING).startAfter(cursor).limit(CHAT_PAGE_SIZE)
+        val snap = retrying {
+            try {
+                query.get(Source.SERVER).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Offline: fall back to whatever this phone has cached.
+                val cached = runCatching { query.get(Source.CACHE).await() }.getOrNull()
+                if (cached != null && !cached.isEmpty) cached else throw e
+            }
+        }
         return snap.documents.mapNotNull { parseMessage(it) }
+    }
+
+    /** Every message of a chat, oldest first, for backups (up to [max]). */
+    suspend fun allMessages(chatId: String, max: Int = 20_000): List<ChatMessage> {
+        val out = ArrayList<ChatMessage>()
+        var page = retrying { messages(chatId).orderBy("createdAt", Query.Direction.DESCENDING).limit(CHAT_PAGE_SIZE * 10).get(Source.SERVER).await() }
+            .documents.mapNotNull { parseMessage(it) }
+        while (page.isNotEmpty() && out.size < max) {
+            out += page
+            if (page.size < CHAT_PAGE_SIZE * 10) break
+            page = older(chatId, page.last())
+        }
+        return out.sortedBy { it.createdAt }
+    }
+
+    /** One-shot read of the chat list (for backups and the calls tab). */
+    suspend fun chatsOnce(): List<ChatSummary> =
+        retrying { db.collection("chats").whereArrayContains("participants", myUid).limit(100).get(Source.SERVER).await() }
+            .documents.mapNotNull { parseChat(it) }
+
+    private suspend fun <T> retrying(times: Int = 3, block: suspend () -> T): T {
+        var last: Exception? = null
+        for (i in 0 until times) {
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+                if (i < times - 1) delay(800L * (i + 1))
+            }
+        }
+        throw last ?: IllegalStateException("Request failed")
+    }
+
+    // ---- updates (24-hour text statuses) ------------------------------------------------------------------------
+
+    private fun statusItems(uid: String) = db.collection("statuses").document(uid).collection("items")
+
+    suspend fun postStatus(text: String, colorIndex: Int) {
+        val now = System.currentTimeMillis()
+        statusItems(myUid).document().set(
+            mapOf(
+                "text" to text.take(500),
+                "color" to colorIndex.toLong(),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "expiresAt" to com.google.firebase.Timestamp(java.util.Date(now + STATUS_LIFETIME_MS)),
+            )
+        ).await()
+    }
+
+    suspend fun deleteStatus(id: String) {
+        statusItems(myUid).document(id).delete().await()
+    }
+
+    /** Live (not yet expired) statuses of one person, oldest first. */
+    suspend fun statusesOf(uid: String): List<StatusPost> {
+        val now = com.google.firebase.Timestamp(java.util.Date())
+        val snap = statusItems(uid).whereGreaterThan("expiresAt", now).get().await()
+        return snap.documents.mapNotNull { d ->
+            val text = d.getString("text") ?: return@mapNotNull null
+            StatusPost(
+                id = d.id, ownerUid = uid, text = text, colorIndex = (d.getLong("color") ?: 0L).toInt(),
+                createdAt = ts(d, "createdAt") ?: System.currentTimeMillis(),
+            )
+        }.sortedBy { it.createdAt }
     }
 
     suspend fun send(chatId: String, otherUid: String, text: String, reply: ChatMessage?) {

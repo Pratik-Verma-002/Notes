@@ -26,18 +26,55 @@ sealed interface PinCheck {
  * so the stored blob is useless on any other device. Wrong attempts trigger growing lock-outs (never permanent).
  * Recovery is done by re-entering the account password (see PinFlowScreen), which clears this store.
  */
-class PinStore(context: Context, uid: String) {
+class PinStore(context: Context, val uid: String) {
     private val prefs = context.applicationContext.getSharedPreferences("private_space_$uid", Context.MODE_PRIVATE)
     private val alias = "private_space_key_$uid"
 
     fun isPinSet(): Boolean = prefs.getString(K_BLOB, null) != null
 
-    fun setPin(pin: CharArray) {
+    /** Stores the verifier on this phone and returns it, so the caller can also keep a copy on the server. */
+    fun setPin(pin: CharArray): PinRecord {
         val salt = PinCrypto.newSalt()
         val verifier = PinCrypto.deriveVerifier(pin, salt)
+        val record = PinRecord(b64(salt), b64(verifier), PinCrypto.ITERATIONS)
+        seal(salt, verifier)
+        verifier.fill(0)
+        return record
+    }
+
+    /** Re-installs a verifier fetched from the server (new phone, or the app was reinstalled). */
+    fun restore(record: PinRecord) {
+        val salt = Base64.decode(record.salt, Base64.NO_WRAP)
+        val verifier = Base64.decode(record.verifier, Base64.NO_WRAP)
+        seal(salt, verifier)
+        verifier.fill(0)
+    }
+
+    /** The verifier currently stored on this phone, or null if there is none or it cannot be read. */
+    fun record(): PinRecord? {
+        return try {
+            val salt = prefs.getString(K_SALT, null)
+            val ivText = prefs.getString(K_IV, null)
+            val blobText = prefs.getString(K_BLOB, null)
+            if (salt == null || ivText == null || blobText == null) {
+                null
+            } else {
+                val iv = Base64.decode(ivText, Base64.NO_WRAP)
+                val sealed = Base64.decode(blobText, Base64.NO_WRAP)
+                val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv)) }
+                val stored = cipher.doFinal(sealed)
+                val record = PinRecord(salt, b64(stored), PinCrypto.ITERATIONS)
+                stored.fill(0)
+                record
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun seal(salt: ByteArray, verifier: ByteArray) {
         val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key()) }
         val sealed = cipher.doFinal(verifier)
-        verifier.fill(0)
         prefs.edit()
             .putString(K_SALT, b64(salt)).putString(K_IV, b64(cipher.iv)).putString(K_BLOB, b64(sealed))
             .putInt(K_FAILS, 0).putLong(K_LOCK_UNTIL, 0L)

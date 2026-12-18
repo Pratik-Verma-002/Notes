@@ -26,7 +26,7 @@ import app.notes.secret.cwp.notes.NotesViewModel
 
 /** Two-column masonry grid. Notes with an image take the full width, like the "Beautiful Nature" card in the design. */
 @Composable
-fun NotesGrid(vm: NotesViewModel, notes: List<Note>, emptyText: String, header: @Composable () -> Unit) {
+fun NotesGrid(vm: NotesViewModel, notes: List<Note>, emptyText: String, emptyContent: (@Composable () -> Unit)? = null, header: @Composable () -> Unit) {
     val ui = LocalUiConfig.current
     var menuFor by remember { mutableStateOf<String?>(null) }
     var confirmForever by remember { mutableStateOf<Note?>(null) }
@@ -41,7 +41,7 @@ fun NotesGrid(vm: NotesViewModel, notes: List<Note>, emptyText: String, header: 
     ) {
         item(span = StaggeredGridItemSpan.FullLine) { header() }
         if (notes.isEmpty()) {
-            item(span = StaggeredGridItemSpan.FullLine) { EmptyState(emptyText) }
+            item(span = StaggeredGridItemSpan.FullLine) { if (emptyContent != null) emptyContent() else EmptyState(emptyText) }
         } else {
             items(
                 items = notes,
@@ -101,6 +101,7 @@ fun HomeScreen(vm: NotesViewModel, onMenu: () -> Unit) {
         vm = vm,
         notes = notes,
         emptyText = if (query.isNotBlank()) "No notes match your search." else "No notes yet.\nTap + to write your first note.",
+        emptyContent = if (query.isBlank() && folderFilter == null) ({ EmptyNotesIllustration() }) else null,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             AnnouncementBanner(modifier = Modifier.padding(top = 12.dp))
@@ -166,5 +167,29 @@ fun SimpleListScreen(
                 Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = if (onBack != null) 20.dp else 0.dp, top = 2.dp))
             }
         }
+    }
+}
+
+/** Shown on the home screen until the first note exists: the black-and-white notepad and a bold prompt. */
+@Composable
+private fun EmptyNotesIllustration() {
+    val ink = MaterialTheme.colorScheme.onBackground
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 36.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.empty_notes),
+            contentDescription = null,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink),
+            modifier = Modifier.fillMaxWidth(0.55f).widthIn(max = 220.dp).aspectRatio(1f),
+        )
+        Text(
+            "+ To create notes",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = ink,
+            modifier = Modifier.padding(top = 14.dp),
+        )
     }
 }

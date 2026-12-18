@@ -262,7 +262,7 @@ private fun OverlayHost(
     val notes by vm.allNotes.collectAsState()
     Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         when {
-            key == "drive" -> DriveScreen(auth, onClose)
+            key == "drive" -> DriveScreen(auth, vm, account, onClose)
             key == "fingerprint" -> FingerprintScreen(
                 onBack = onClose,
                 onVerified = { graph.privateSession.markBiometricPassed(); onOpen("private_pin") },

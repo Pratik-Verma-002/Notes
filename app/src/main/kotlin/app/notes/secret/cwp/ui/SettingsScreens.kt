@@ -428,7 +428,7 @@ fun AboutScreen(onBack: () -> Unit) {
 // ---- Google Drive -----------------------------------------------------------------------------------------------
 
 @Composable
-fun DriveScreen(auth: DriveAuthManager, onBack: () -> Unit) {
+fun DriveScreen(auth: DriveAuthManager, vm: NotesViewModel, account: app.notes.secret.cwp.auth.Account, onBack: () -> Unit) {
     val state by auth.state.collectAsState()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -501,12 +501,14 @@ fun DriveScreen(auth: DriveAuthManager, onBack: () -> Unit) {
                     }
                 }
             }
+            if (state is DriveConnectionState.Connected) BackupPanel(auth, vm, account)
             SectionCard {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("How it works", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text("\u2022 Only a \"Notes App\" folder created by this app is used.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("\u2022 Backups are encrypted on this device before upload.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("\u2022 Backup, restore and sync controls are not in this build yet; this screen only manages the connection.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("\u2022 Backups include notes, all attachments and audio files, and (if you choose) your private chat history.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("\u2022 Keep your passphrase safe: without it a backup can't be opened, not even by us.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
