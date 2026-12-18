@@ -204,14 +204,11 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
                 }
             }
             val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
-            AnimatedVisibility(
-                visible = showDown, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
-                enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
-            ) {
+            if (showDown) {
                 val scope = rememberCoroutineScope()
                 Box(
-                    Modifier.size(42.dp).shadow(6.dp, CircleShape, clip = false).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
-                        .clickable { scope.launch { listState.animateScrollToItem(0) } },
+                    Modifier.align(Alignment.BottomEnd).padding(14.dp).size(42.dp).shadow(6.dp, CircleShape, clip = false).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface).clickable { scope.launch { listState.animateScrollToItem(0) } },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.KeyboardArrowDown, "Scroll to latest", tint = BrandBlue) }
             }
