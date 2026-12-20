@@ -32,6 +32,18 @@ class PrivateSpaceSession {
         _unlocked.value = false
     }
 
+    /**
+     * Opening the gallery or the file manager sends this app to the background, which would normally lock the Private
+     * Space. While the person is choosing a file the lock is paused, for at most [PICK_GRACE_MS], so leaving the app
+     * from the picker still locks it soon after.
+     */
+    @Volatile private var pickUntil = 0L
+    fun beginExternalPick() { pickUntil = SystemClock.elapsedRealtime() + PICK_GRACE_MS; touch() }
+    fun endExternalPick() { pickUntil = 0L; touch() }
+    fun externalPickActive(): Boolean = SystemClock.elapsedRealtime() < pickUntil
+
     fun touch() { lastTouch = SystemClock.elapsedRealtime() }
-    fun idleMs(): Long = SystemClock.elapsedRealtime() - lastTouch
+    fun idleMs(): Long = if (externalPickActive()) 0L else SystemClock.elapsedRealtime() - lastTouch
+
+    private companion object { const val PICK_GRACE_MS = 2 * 60 * 1000L }
 }

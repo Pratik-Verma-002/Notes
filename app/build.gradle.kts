@@ -65,6 +65,12 @@ android {
         versionCode = 1
         versionName = "1.0"
 
+        // Real phones are arm64 or 32-bit ARM. Leaving out the x86 emulator libraries makes the APK much smaller
+        // (the WebRTC library used for calls is the biggest part).
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -75,7 +81,12 @@ android {
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
-                // Signature schemes are left to AGP defaults (v2/v3 for minSdk 26).
+                // All four APK signature schemes, signed with the same release key. V1 is not on by default for minSdk 24+,
+                // so it is enabled explicitly. V4 also writes the app-release.apk.idsig file next to the APK.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
             }
         }
     }
@@ -94,6 +105,12 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    packaging {
+        jniLibs {
+            // Compress native libraries inside the APK: a smaller file to download, at the cost of a bit more storage once installed.
+            useLegacyPackaging = true
+        }
     }
 }
 

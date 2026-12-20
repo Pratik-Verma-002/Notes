@@ -29,6 +29,6 @@ class MainActivity : FragmentActivity() {
         // Never lose what the user typed if the app is backgrounded or killed.
         graph.persistDraft?.invoke()
         // Backgrounding locks the Private Space. A rotation also stops the Activity, so it is excluded.
-        if (!isChangingConfigurations) graph.privateSession.lock()
+        if (!isChangingConfigurations && !graph.privateSession.externalPickActive()) graph.privateSession.lock()
     }
 }

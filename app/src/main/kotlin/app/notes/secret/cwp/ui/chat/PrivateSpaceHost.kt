@@ -38,6 +38,7 @@ import app.notes.secret.cwp.ui.privatespace.SecureWindow
 import app.notes.secret.cwp.call.CallRepository
 import app.notes.secret.cwp.ui.call.CallRequest
 import app.notes.secret.cwp.chat.CallsViewModel
+import app.notes.secret.cwp.chat.ChatSummary
 import app.notes.secret.cwp.chat.ChatArchive
 import app.notes.secret.cwp.chat.UpdatesViewModel
 import app.notes.secret.cwp.ui.call.CallScreen
@@ -122,22 +123,24 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
             }
         },
     ) {
-        when {
-            route == "home" -> PrivateHomeShell(
-                listVm = listVm, callsVm = callsVm, updatesVm = updatesVm,
-                onOpenChat = { c -> push("chat:${c.id}:${c.otherUid}") },
-                onNewChat = { push("new") },
-                onSettings = { push("settings") },
-                onExitToNotes = onExit,
-                onCall = { chatId, peerUid, name, video -> if (activeCall == null) activeCall = CallRequest(chatId, peerUid, name, video) },
-            )
-            route == "new" -> NewChatScreen(
-                vm = listVm,
-                onBack = { pop() },
-                onOpenChat = { id, uid -> stack = "home|chat:$id:$uid" },
-            )
-            route == "settings" -> ChatSettingsScreen(pinStore = pinStore, onBack = { pop() }, onLockNow = onExit)
-            route.startsWith("chat:") -> {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Tablets and wide windows: the chat list stays on the left and the open chat fills the right.
+            val wide = maxWidth >= 840.dp
+            val isChat = route.startsWith("chat:")
+            val openChat: (ChatSummary) -> Unit = { c ->
+                if (wide) stack = "home|chat:${c.id}:${c.otherUid}" else push("chat:${c.id}:${c.otherUid}")
+            }
+            val homeShell: @Composable () -> Unit = {
+                PrivateHomeShell(
+                    listVm = listVm, callsVm = callsVm, updatesVm = updatesVm,
+                    onOpenChat = openChat,
+                    onNewChat = { push("new") },
+                    onSettings = { push("settings") },
+                    onExitToNotes = onExit,
+                    onCall = { chatId, peerUid, name, video -> if (activeCall == null) activeCall = CallRequest(chatId, peerUid, name, video) },
+                )
+            }
+            val conversation: @Composable () -> Unit = {
                 val parts = route.split(":")
                 if (parts.size >= 3) {
                     val chatId = parts[1]
@@ -148,21 +151,45 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
                             initializer { ConversationViewModel(repo, chatId, otherUid, account.uid, File(appContext.cacheDir, "chat_media/$chatId"), archive) }
                         },
                     )
-                    ConversationScreen(
-                        vm = convVm, onBack = { pop() },
-                        onCall = { video ->
-                            if (activeCall == null) {
-                                val p = convVm.profile.value
-                                val name = p?.fullName?.ifBlank { null } ?: p?.username ?: "Chat"
-                                activeCall = CallRequest(chatId, otherUid, name, video)
-                            }
-                        },
-                    )
+                    key(chatId) {
+                        ConversationScreen(
+                            vm = convVm, onBack = { pop() }, session = session,
+                            onCall = { video ->
+                                if (activeCall == null) {
+                                    val p = convVm.profile.value
+                                    val name = p?.fullName?.ifBlank { null } ?: p?.username ?: "Chat"
+                                    activeCall = CallRequest(chatId, otherUid, name, video)
+                                }
+                            },
+                        )
+                    }
                 } else {
                     LaunchedEffect(route) { pop() }
                 }
             }
-            else -> LaunchedEffect(route) { pop() }
+            when {
+                wide && (route == "home" || isChat) -> Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.width(380.dp).fillMaxHeight()) { homeShell() }
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        if (isChat) conversation() else Column(
+                            Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text("Private Chat", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground)
+                            Text("Pick a chat on the left to start talking.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
+                }
+                route == "home" -> homeShell()
+                route == "new" -> NewChatScreen(
+                    vm = listVm,
+                    onBack = { pop() },
+                    onOpenChat = { id, uid -> stack = "home|chat:$id:$uid" },
+                )
+                route == "settings" -> ChatSettingsScreen(pinStore = pinStore, onBack = { pop() }, onLockNow = onExit)
+                isChat -> conversation()
+                else -> LaunchedEffect(route) { pop() }
+            }
         }
         activeCall?.let { req ->
             // key(): a new call always gets a fresh screen (and a fresh LiveKit session).

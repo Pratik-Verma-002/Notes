@@ -90,6 +90,7 @@ import app.notes.secret.cwp.chat.ConversationViewModel
 import app.notes.secret.cwp.chat.MessageStatus
 import app.notes.secret.cwp.chat.QUICK_REACTIONS
 import app.notes.secret.cwp.chat.VoiceRecorder
+import app.notes.secret.cwp.privatespace.PrivateSpaceSession
 import app.notes.secret.cwp.chat.preview
 import app.notes.secret.cwp.chat.status
 import app.notes.secret.cwp.ui.Avatar
@@ -115,7 +116,7 @@ private fun dayOf(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefau
 internal val LocalBubbleMax = compositionLocalOf { 280.dp }
 
 @Composable
-fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (video: Boolean) -> Unit = {}) {
+fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (video: Boolean) -> Unit = {}, session: PrivateSpaceSession? = null) {
     val messages by vm.messages.collectAsState()
     val profile by vm.profile.collectAsState()
     val replyTo by vm.replyTo.collectAsState()
@@ -204,14 +205,11 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
                 }
             }
             val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
-            AnimatedVisibility(
-                visible = showDown, modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
-                enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
-            ) {
+            if (showDown) {
                 val scope = rememberCoroutineScope()
                 Box(
-                    Modifier.size(42.dp).shadow(6.dp, CircleShape, clip = false).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
-                        .clickable { scope.launch { listState.animateScrollToItem(0) } },
+                    Modifier.align(Alignment.BottomEnd).padding(14.dp).size(42.dp).shadow(6.dp, CircleShape, clip = false).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface).clickable { scope.launch { listState.animateScrollToItem(0) } },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.KeyboardArrowDown, "Scroll to latest", tint = BrandBlue) }
             }
@@ -247,6 +245,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
         }
         Composer(
             text = draft, onChange = { draft = it },
+            session = session,
             onSend = { vm.send(draft); draft = "" },
             onPick = { uri -> vm.sendUri(context.contentResolver, uri) },
             onVoice = { file, ms -> vm.sendVoice(file, ms) },
@@ -428,7 +427,7 @@ private fun LiveWave(levels: List<Float>, color: Color, modifier: Modifier = Mod
 }
 
 @Composable
-private fun Composer(text: String, onChange: (String) -> Unit, onSend: () -> Unit, onPick: (Uri) -> Unit, onVoice: (File, Long) -> Unit) {
+private fun Composer(text: String, onChange: (String) -> Unit, session: PrivateSpaceSession?, onSend: () -> Unit, onPick: (Uri) -> Unit, onVoice: (File, Long) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val recorder = remember { VoiceRecorder(context) }
@@ -438,7 +437,24 @@ private fun Composer(text: String, onChange: (String) -> Unit, onSend: () -> Uni
     var focused by remember { mutableStateOf(false) }
     var micError by remember { mutableStateOf<String?>(null) }
     val levels = remember { mutableStateListOf<Float>() }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) onPick(uri) }
+    // Pickers send this app to the background; the Private Space must not lock while the person is choosing.
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        session?.endExternalPick()
+        if (uri != null) onPick(uri)
+    }
+    // Gallery-style picker (photos and videos, several at once). Falls back to the system picker on older phones.
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        session?.endExternalPick()
+        uris.forEach { onPick(it) }
+    }
+    fun openGallery(kind: androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VisualMediaType) {
+        session?.beginExternalPick()
+        galleryPicker.launch(androidx.activity.result.PickVisualMediaRequest(kind))
+    }
+    fun openFiles(mime: String) {
+        session?.beginExternalPick()
+        filePicker.launch(mime)
+    }
 
     fun startRecording() {
         micError = null
@@ -496,10 +512,9 @@ private fun Composer(text: String, onChange: (String) -> Unit, onSend: () -> Uni
                         Icon(Icons.Outlined.AttachFile, contentDescription = "Attach", tint = scheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(18.dp)) {
-                        DropdownMenuItem(text = { Text("Photo", fontWeight = FontWeight.Medium) }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = { menu = false; picker.launch("image/*") })
-                        DropdownMenuItem(text = { Text("Video", fontWeight = FontWeight.Medium) }, leadingIcon = { Icon(Icons.Outlined.Videocam, null) }, onClick = { menu = false; picker.launch("video/*") })
-                        DropdownMenuItem(text = { Text("Audio", fontWeight = FontWeight.Medium) }, leadingIcon = { Icon(Icons.Outlined.Audiotrack, null) }, onClick = { menu = false; picker.launch("audio/*") })
-                        DropdownMenuItem(text = { Text("File", fontWeight = FontWeight.Medium) }, leadingIcon = { Icon(Icons.Outlined.Description, null) }, onClick = { menu = false; picker.launch("*/*") })
+                        DropdownMenuItem(text = { Text("Photos & videos", fontWeight = FontWeight.Medium) }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = { menu = false; openGallery(ActivityResultContracts.PickVisualMedia.ImageAndVideo) })
+                        DropdownMenuItem(text = { Text("Audio", fontWeight = FontWeight.Medium) }, leadingIcon = { Icon(Icons.Outlined.Audiotrack, null) }, onClick = { menu = false; openFiles("audio/*") })
+                        DropdownMenuItem(text = { Text("File", fontWeight = FontWeight.Medium) }, leadingIcon = { Icon(Icons.Outlined.Description, null) }, onClick = { menu = false; openFiles("*/*") })
                     }
                 }
                 Box(modifier = Modifier.weight(1f).padding(vertical = 14.dp)) {

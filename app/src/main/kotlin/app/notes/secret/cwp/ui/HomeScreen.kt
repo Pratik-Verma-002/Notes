@@ -31,9 +31,12 @@ fun NotesGrid(vm: NotesViewModel, notes: List<Note>, emptyText: String, emptyCon
     var menuFor by remember { mutableStateOf<String?>(null) }
     var confirmForever by remember { mutableStateOf<Note?>(null) }
     val haptic = LocalHapticFeedback.current
+    // Phones keep 1 (list) or 2 columns; tablets and landscape get as many as fit the width.
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val gridColumns = if (ui.home.layout == "list") (widthDp / 560).coerceAtLeast(1) else (widthDp / 180).coerceAtLeast(2)
 
     LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Fixed(if (ui.home.layout == "list") 1 else 2),
+        columns = StaggeredGridCells.Fixed(gridColumns),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = spaceDp(16.dp), end = spaceDp(16.dp), bottom = 150.dp),
         verticalItemSpacing = spaceDp(12.dp),
