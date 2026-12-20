@@ -150,8 +150,13 @@ jobs:
           set -euo pipefail
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           IDSIG="${APK_PATH}.idsig"
-          if [ ! -s "$IDSIG" ]; then
-            echo "Gradle did not write the .idsig file; creating it with apksigner and the same release key."
+          # Is there a V1 (JAR) signature inside the APK, and a V4 .idsig next to it?
+          HAS_V1=0
+          unzip -l "$APK_PATH" | grep -qE 'META-INF/[^/]+\.(RSA|DSA|EC)$' && HAS_V1=1
+          if [ ! -s "$IDSIG" ] || [ "$HAS_V1" = 0 ]; then
+            echo "Gradle did not write every signature (V1 present: $HAS_V1, .idsig present: $([ -s "$IDSIG" ] && echo 1 || echo 0))."
+            echo "Signing again with apksigner and the same release key, with all four schemes forced on."
+            rm -f "$IDSIG"
             "$APKSIGNER" sign --ks "$KEYSTORE_FILE" --ks-key-alias "$KEY_ALIAS" \
               --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
               --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled true \
@@ -160,8 +165,12 @@ jobs:
             mv -f "$RUNNER_TEMP/resigned.apk.idsig" "$IDSIG"
           fi
           [ -s "$IDSIG" ] || { echo "::error::The V4 signature file (.idsig) was not produced."; exit 1; }
-          OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")
+          # V2, V3 and V4 are checked the way a modern phone checks them (the V4 file is passed explicitly).
+          OUT=$("$APKSIGNER" verify --verbose --print-certs --v4-signature-file "$IDSIG" "$APK_PATH")
+          # apksigner skips V1 when the app needs Android 7+, so V1 is checked as an Android 6 device would (min SDK 21-23).
+          OUT_V1=$("$APKSIGNER" verify --verbose --min-sdk-version 21 --max-sdk-version 23 "$APK_PATH")
           printf '%s\n' "$OUT" | grep -E '^(Verifies|Verified using|Number of signers)' || true
+          printf '%s\n' "$OUT_V1" | grep -E '^Verified using v1' || true
           ok=1
           {
             echo "### APK signature schemes"
@@ -169,7 +178,8 @@ jobs:
             echo "|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           for scheme in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)" "v4 scheme (APK Signature Scheme v4)"; do
-            if printf '%s\n' "$OUT" | grep -qF "Verified using $scheme: true"; then
+            if [ "${scheme%% *}" = "v1" ]; then SRC="$OUT_V1"; else SRC="$OUT"; fi
+            if printf '%s\n' "$SRC" | grep -qF "Verified using $scheme: true"; then
               echo "| $scheme | yes |" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "| $scheme | NO |" >> "$GITHUB_STEP_SUMMARY"
@@ -221,4 +231,3 @@ jobs:
         run: |
           if [ -n "${KEYSTORE_FILE:-}" ]; then shred -u "$KEYSTORE_FILE" 2>/dev/null || rm -f "$KEYSTORE_FILE"; fi
           rm -f "$RUNNER_TEMP"/release-signing.jks
-          
