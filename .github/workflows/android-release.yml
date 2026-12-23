@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
       contents: write   # only used to attach files to a GitHub Release on tag pushes
     steps:
@@ -34,6 +34,34 @@ jobs:
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
+
+      # ---- Rust native engine ------------------------------------------------------------------------------
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      - name: Cache Cargo downloads and build output
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin
+            native/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/Cargo.lock') }}
+
+      - name: Install Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null || true
+          test -d "$ANDROID_HOME/ndk/28.2.13676358" || { echo "::error::NDK 28.2.13676358 was not installed"; exit 1; }
+
+      - name: Install cargo-ndk
+        run: command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Rust tests
+        working-directory: native
+        run: cargo test --release --locked
 
       # Fails fast, without printing any value, if a secret is missing.
       - name: Verify signing secrets exist
@@ -193,6 +221,12 @@ jobs:
             || { echo "::error::APK certificate changed after signing."; exit 1; }
           echo "IDSIG_PATH=$IDSIG" >> "$GITHUB_ENV"
           echo "All four signature schemes verified; V4 signature file: $IDSIG"
+
+      - name: Verify native libraries (ABIs, CPU type, 16 KB alignment)
+        run: |
+          set -euo pipefail
+          scripts/verify-native.sh "$APK_PATH"
+          scripts/verify-native.sh "$AAB_PATH"
 
       # Runs only if an earlier step failed. signingReport prints which keystore path/alias Gradle uses and the
       # certificate fingerprints (public data). It never prints passwords.
