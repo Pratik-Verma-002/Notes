@@ -1,0 +1,61 @@
+[package]
+name = "notes_engine"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Native processing engine (image, audio, video frames, compression, crypto, compute, storage), exposed to Kotlin and Java through UniFFI. No Android UI dependencies."
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "notes_engine"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+default = []
+# Only needed to generate the Kotlin bindings (see ../README_NATIVE.md); not part of the shipped library.
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[dependencies]
+uniffi = { version = "0.29", default-features = false }
+thiserror = "2"
+rayon = "1.10"
+tempfile = "3"
+
+# image
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+
+# audio
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "wav", "flac", "ogg", "vorbis", "pcm"] }
+hound = "3.5"
+rubato = "0.16"
+
+# compression
+zip = { version = "2", default-features = false, features = ["deflate"] }
+zstd = "0.13"
+brotli = "7"
+
+# crypto
+sha2 = "0.10"
+blake3 = "1"
+aes-gcm = { version = "0.10", features = ["stream"] }
+
+[dev-dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# Keep the symbol table: the binding generator reads UniFFI metadata from it (Android packaging strips the .so anyway).
+strip = "debuginfo"
+# Panics must unwind: UniFFI catches them at the boundary and reports an exception instead of killing the app.
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1

@@ -11,8 +11,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.tasks.await
 import java.io.File
 import java.util.UUID
@@ -22,7 +20,7 @@ import java.util.UUID
  * a live listener on the newest page, and one-shot queries for older pages. Firestore's offline cache keeps recent
  * chats readable without a connection, and messages sent offline are delivered when the phone reconnects.
  */
-class ChatRepository(private val myUid: String) {
+class ChatRepository(private val myUid: String, private val media: ChatMediaTransfer? = null) {
     private val db: FirebaseFirestore get() = FirebaseFirestore.getInstance()
     private fun chatRef(chatId: String) = db.collection("chats").document(chatId)
     private fun messages(chatId: String) = chatRef(chatId).collection("messages")
@@ -222,17 +220,19 @@ class ChatRepository(private val myUid: String) {
      * message. If the upload fails nothing is posted.
      */
     suspend fun sendMedia(
-        chatId: String, otherUid: String, uri: Uri, kind: String, mime: String, name: String,
+        chatId: String, otherUid: String, file: File, kind: String, mime: String, name: String,
         sizeBytes: Long, durationMs: Long, reply: ChatMessage?,
+        onProgress: (Float) -> Unit = {},
     ) {
-        val path = "chat_media/$chatId/${UUID.randomUUID()}"
-        val ref = FirebaseStorage.getInstance().reference.child(path)
-        ref.putFile(uri, StorageMetadata.Builder().setContentType(mime).build()).await()
+        val transfer = media ?: throw app.notes.secret.cwp.drive.DriveException.NotAuthorized()
+        // The encrypted file goes to the sender's Google Drive; Firebase only carries the chat message.
+        val up = transfer.upload(file, onProgress)
+        val path = "chat_media/$chatId/${up.fileId}"
         val msg = messages(chatId).document()
         val data = mutableMapOf<String, Any>(
             "senderId" to myUid, "type" to kind, "text" to "", "createdAt" to FieldValue.serverTimestamp(),
             "edited" to false, "deleted" to false, "reactions" to emptyMap<String, String>(),
-            "mediaPath" to path, "mediaMime" to mime, "mediaName" to name.take(120), "mediaSize" to sizeBytes, "durationMs" to durationMs,
+            "mediaPath" to path, "mediaKey" to up.keyBase64, "mediaMime" to mime, "mediaName" to name.take(120), "mediaSize" to sizeBytes, "durationMs" to durationMs,
         )
         if (reply != null) {
             data["replyToId"] = reply.id
@@ -258,14 +258,18 @@ class ChatRepository(private val myUid: String) {
         batch.commit().await()
     }
 
-    /** Downloads an attachment into [dir] (once) and returns the local file. */
+    suspend fun deleteDriveCopy(fileId: String) { media?.deleteQuietly(fileId) }
+
+    /** Downloads an attachment from Google Drive into [dir] (once), decrypts it and returns the local file. */
     suspend fun downloadMedia(m: ChatMessage, dir: File): File {
         val path = m.mediaPath ?: throw IllegalArgumentException("No attachment")
+        val key = m.mediaKey ?: throw java.io.IOException("This attachment was sent with an older version of the app and can't be opened.")
+        val transfer = media ?: throw java.io.IOException("Connect Google Drive to open attachments.")
         dir.mkdirs()
         val file = File(dir, m.id)
         if (file.exists() && file.length() > 0) return file
         val tmp = File(dir, m.id + ".part")
-        FirebaseStorage.getInstance().reference.child(path).getFile(tmp).await()
+        transfer.download(path.substringAfterLast('/'), key, tmp)
         if (!tmp.renameTo(file)) throw java.io.IOException("Could not save attachment")
         return file
     }
@@ -348,6 +352,7 @@ class ChatRepository(private val myUid: String) {
             readAt = ts(doc, "readAt"),
             type = doc.getString("type") ?: "text",
             mediaPath = doc.getString("mediaPath"),
+            mediaKey = doc.getString("mediaKey"),
             mediaMime = doc.getString("mediaMime"),
             mediaName = doc.getString("mediaName"),
             mediaSize = doc.getLong("mediaSize") ?: 0L,

@@ -28,6 +28,7 @@ class NotesApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        app.notes.secret.cwp.nativeengine.NativeEngine.init(this)
         graph = AppGraph(this)
     }
 }

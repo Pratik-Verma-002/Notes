@@ -42,7 +42,7 @@ native code (a new screen, a new component type) still needs a normal app releas
    cd backend/functions && npm install && cd ../..
    firebase deploy --only firestore:rules,functions,hosting
    ```
-   Hosting publishes the admin panel at `https://notes-app-by-cwp.web.app`.
+   Hosting publishes the admin panel at `https://notes-app-bycwp.web.app`.
 5. **Make yourself administrator.** Sign up once in the app with the email you want to use. Then, with a service-account
    key downloaded from Firebase console > Project settings > Service accounts (keep it on your computer only):
    ```bash
@@ -56,7 +56,7 @@ native code (a new screen, a new component type) still needs a normal app releas
    last APK you need for UI changes.
 
 ## Using the panel on a phone
-* Online: open `https://notes-app-by-cwp.web.app`.
+* Online: open `https://notes-app-bycwp.web.app`.
 * Local (Termux): `pkg install python git`, then `python -m http.server 8080 --directory backend/admin` and open
   `http://localhost:8080`. (`localhost` is an authorised Firebase Auth domain.)
 

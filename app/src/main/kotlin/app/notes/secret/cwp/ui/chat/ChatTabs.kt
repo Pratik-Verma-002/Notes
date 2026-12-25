@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.AddIcCall
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Videocam
@@ -36,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -237,6 +239,7 @@ private fun UpdatesTab(vm: UpdatesViewModel, listVm: ChatListViewModel, onExit: 
     var viewing by remember { mutableStateOf<Triple<String, List<StatusPost>, Boolean>?>(null) }
     LaunchedEffect(Unit) { vm.refresh() }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Updates", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
@@ -246,8 +249,9 @@ private fun UpdatesTab(vm: UpdatesViewModel, listVm: ChatListViewModel, onExit: 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .clickable { if (mine.isEmpty()) composing = true else viewing = Triple("My status", mine, true) }.padding(8.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                        .clickable { if (mine.isEmpty()) composing = true else viewing = Triple("My status", mine, true) }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box {
@@ -268,14 +272,19 @@ private fun UpdatesTab(vm: UpdatesViewModel, listVm: ChatListViewModel, onExit: 
             }
             if (message != null) item { Text(message.orEmpty(), color = DangerRed, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             item {
-                Text("Recent updates", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp))
+                Text("RECENT UPDATES", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp))
             }
             if (others.isEmpty()) {
                 item { Text("No recent updates from your chats.\nUpdates disappear after 24 hours.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
             } else {
                 items(others.entries.sortedByDescending { it.value.last().createdAt }.toList(), key = { it.key }) { (uid, posts) ->
                     val name = nameOf(profiles[uid])
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { viewing = Triple(name, posts, false) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+                            .clickable { viewing = Triple(name, posts, false) }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         StatusRing(active = true, seen = false) { Avatar(name, 48.dp) }
                         Column(Modifier.padding(start = 12.dp).weight(1f)) {
                             Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -285,6 +294,13 @@ private fun UpdatesTab(vm: UpdatesViewModel, listVm: ChatListViewModel, onExit: 
                 }
             }
         }
+    }
+    // Round pencil button: write a status update.
+    Box(
+        Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp).size(58.dp).shadow(10.dp, CircleShape, clip = false).clip(CircleShape)
+            .background(BrandBlue).clickable { composing = true },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Outlined.Edit, contentDescription = "Write status", tint = Color.White, modifier = Modifier.size(26.dp)) }
     }
 
     if (composing) StatusComposer(onDismiss = { composing = false }, onPost = { text, color, done -> vm.post(text, color) { ok -> if (ok) composing = false; done(ok) } })

@@ -1,6 +1,6 @@
 # Firebase setup for Login, Private Space and Private Chat
 
-The app uses the existing Firebase project (`notes-app-by-cwp`). `app/google-services.json` is included; commit it with the
+The app uses the existing Firebase project (`notes-app-bycwp`). `app/google-services.json` is included; commit it with the
 project. It holds client configuration, not secrets. Restrict its API key in Google Cloud Console
 (APIs & Services > Credentials) to the package `app.notes.secret.cwp` and your debug and release SHA-1.
 
@@ -8,7 +8,7 @@ project. It holds client configuration, not secrets. Restrict its API key in Goo
 1. **Authentication > Sign-in method:** enable **Email/Password**.
 2. **Firestore Database:** create a database (production mode).
 3. **Firestore > Rules:** paste `firebase/firestore.rules` and **Publish**. (Or `firebase deploy --only firestore:rules`.)
-4. *(Optional now, needed when media is added)* **Storage:** create a bucket and paste `firebase/storage.rules`.
+4. **Storage is not used.** Firebase carries only sign-in (Authentication) and the live chat (Firestore). Photos, videos, audio, files and all backups go through Google Drive, so you do not need to create a Storage bucket.
 5. *(Recommended)* **App Check:** enable Play Integrity for the app and enforce it for Firestore and Authentication.
    This is the main protection against scripted abuse of the public username-availability lookup.
 

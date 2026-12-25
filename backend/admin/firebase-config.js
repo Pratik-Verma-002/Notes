@@ -2,8 +2,9 @@
 // If sign-in fails with "API key not valid" / "requests from this referer are blocked", the key above is restricted to
 // the Android app. Fix: Firebase console > Project settings > Add app > Web, and paste that app's config here instead.
 export const firebaseConfig = {
-  apiKey: "AIzaSyAIF1m0HG4ERNGZK_DhjL_ENco48RTdssQ",
-  authDomain: "notes-app-by-cwp.firebaseapp.com",
-  projectId: "notes-app-by-cwp",
-  storageBucket: "notes-app-by-cwp.firebasestorage.app",
+  apiKey: "AIzaSyB27dQUmcIrCZAZcUfW822yyfYSk53YX6I",
+  authDomain: "notes-app-bycwp.firebaseapp.com",
+  projectId: "notes-app-bycwp",
+  storageBucket: "notes-app-bycwp.firebasestorage.app",
+  messagingSenderId: "132636418684",
 };

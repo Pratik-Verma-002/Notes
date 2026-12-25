@@ -106,6 +106,13 @@ class DriveApiService(
         return call(Request.Builder().url(filesUrl(fileId).addQueryParameter("fields", FIELDS).build()).patch(body.jsonBody())) { parseFile(it) }
     }
 
+    /** Lets anyone who has the (unguessable) link read the file. Used for end-to-end encrypted chat media only. */
+    suspend fun makePublic(fileId: String) {
+        val body = buildJsonObject { put("role", "reader"); put("type", "anyone") }
+        val url = "$apiBase/files/$fileId/permissions".toHttpUrl().newBuilder().addQueryParameter("fields", "id").build()
+        call(Request.Builder().url(url).post(body.jsonBody())) { }
+    }
+
     /** Permanently deletes a file this app created. Callers must have confirmed with the user. */
     suspend fun delete(fileId: String) {
         call(Request.Builder().url(filesUrl(fileId).build()).delete()) { }

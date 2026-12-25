@@ -33,7 +33,11 @@ workManager = "2.10.3"
 # Calls (LiveKit Cloud). If Gradle cannot resolve this version, use the latest 2.x from https://github.com/livekit/client-sdk-android/releases
 livekit = "2.5.0"
 
+# Required by the UniFFI-generated Kotlin bindings of the Rust engine
+jna = "5.17.0"
+
 [libraries]
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 #Compose and relative libraries version management
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 
@@ -54,7 +58,6 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-firestore = { group = "com.google.firebase", name = "firebase-firestore" }
-firebase-storage = { group = "com.google.firebase", name = "firebase-storage" }
 firebase-config = { group = "com.google.firebase", name = "firebase-config" }
 
 #LiveKit (audio/video calls)

@@ -62,7 +62,7 @@ fun BackupPanel(auth: DriveAuthManager, vm: NotesViewModel, account: Account) {
     val manager = remember { DriveBackupManager(repo) }
     val service = remember(account.uid) {
         AppBackupService(
-            context.applicationContext, account.uid, vm, ChatRepository(account.uid),
+            context.applicationContext, account.uid, vm, ChatRepository(account.uid, app.notes.secret.cwp.chat.ChatMediaTransfer(repo)),
             ChatArchive(File(context.filesDir, "users/${account.uid}/chat_archive"), "chat_archive_key_${account.uid}"),
         )
     }

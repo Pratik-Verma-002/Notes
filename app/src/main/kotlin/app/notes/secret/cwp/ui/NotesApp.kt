@@ -49,7 +49,8 @@ import app.notes.secret.cwp.auth.AuthViewModel
 import app.notes.secret.cwp.drive.auth.DriveAuthManager
 import app.notes.secret.cwp.notes.NotesViewModel
 import app.notes.secret.cwp.privatespace.PinStore
-import app.notes.secret.cwp.splash.FrameSplash
+import app.notes.secret.cwp.splash.LaunchLoadingScreen
+import app.notes.secret.cwp.splash.VideoSplash
 import app.notes.secret.cwp.settings.FontSize
 import app.notes.secret.cwp.settings.ThemeMode
 import app.notes.secret.cwp.ui.auth.AuthFlow
@@ -61,6 +62,7 @@ import app.notes.secret.cwp.ui.chat.PrivateSpaceHost
 import app.notes.secret.cwp.ui.privatespace.PinFlowScreen
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Tab { Home, Folders, Favorites, More }
@@ -125,18 +127,26 @@ private fun NotesRootContent(graph: AppGraph, driveAuth: DriveAuthManager) {
     }
 
     var splashDone by rememberSaveable { mutableStateOf(graph.splashShown || !ui.splash.enabled) }
-    // The frame animation (assets/splash) is the launch splash. If it is missing/invalid/too slow, the previous
-    // remote-configured BrandedSplash is shown instead, so launch can never get stuck.
-    var frameSplashFailed by rememberSaveable { mutableStateOf(false) }
+    // Launch order: splash video (with sound) -> loading screen -> dashboard (or sign-in).
+    // If the video can't play, the remote-configured BrandedSplash is shown instead.
+    var videoSplashFailed by rememberSaveable { mutableStateOf(false) }
+    var loadingDone by rememberSaveable { mutableStateOf(graph.splashShown) }
     if (!splashDone) {
         ApplySystemBars(dark = false)
-        if (!frameSplashFailed) {
-            FrameSplash(
-                onFinished = { graph.splashShown = true; splashDone = true },
-                onFailed = { frameSplashFailed = true },
-            )
+        if (!videoSplashFailed) {
+            VideoSplash(onFinished = { splashDone = true }, onFailed = { videoSplashFailed = true })
         } else {
-            BrandedSplash(ui.splash) { graph.splashShown = true; splashDone = true }
+            BrandedSplash(ui.splash) { splashDone = true }
+        }
+        return
+    }
+    if (!loadingDone) {
+        ApplySystemBars(dark = false)
+        LaunchLoadingScreen()
+        LaunchedEffect(Unit) {
+            delay(900)
+            graph.splashShown = true
+            loadingDone = true
         }
         return
     }
@@ -271,7 +281,7 @@ private fun OverlayHost(
                 store = pinStore, session = graph.privateSession, auth = graph.auth,
                 onUnlocked = { onOpen("private") }, onCancel = onClose,
             )
-            key == "private" -> PrivateSpaceHost(graph = graph, account = account, pinStore = pinStore, onExit = onClose)
+            key == "private" -> PrivateSpaceHost(graph = graph, account = account, pinStore = pinStore, driveAuth = auth, onExit = onClose)
             key == "profile" -> ProfileScreen(
                 vm = vm,
                 onBack = onClose,

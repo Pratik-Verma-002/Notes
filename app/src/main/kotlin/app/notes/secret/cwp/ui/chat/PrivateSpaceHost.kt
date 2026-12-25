@@ -40,6 +40,7 @@ import app.notes.secret.cwp.ui.call.CallRequest
 import app.notes.secret.cwp.chat.CallsViewModel
 import app.notes.secret.cwp.chat.ChatSummary
 import app.notes.secret.cwp.chat.ChatArchive
+import app.notes.secret.cwp.chat.ChatMediaTransfer
 import app.notes.secret.cwp.chat.UpdatesViewModel
 import app.notes.secret.cwp.ui.call.CallScreen
 import kotlinx.coroutines.delay
@@ -52,7 +53,7 @@ import java.io.File
  * memory after the session ends.
  */
 @Composable
-fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onExit: () -> Unit) {
+fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, driveAuth: app.notes.secret.cwp.drive.auth.DriveAuthManager, onExit: () -> Unit) {
     val session = graph.privateSession
     val unlocked by session.unlocked.collectAsState()
     SecureWindow()
@@ -73,7 +74,11 @@ fun PrivateSpaceHost(graph: AppGraph, account: Account, pinStore: PinStore, onEx
     val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
     DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
 
-    val repo = remember(account.uid) { ChatRepository(account.uid) }
+    // Firebase carries only sign-in and the live chat. Photos, videos, audio and files go through the sender's Google Drive.
+    val repo = remember(account.uid) {
+        val drive = app.notes.secret.cwp.drive.api.DriveRepository(app.notes.secret.cwp.drive.api.DriveApiService(tokenProvider = { driveAuth.accessToken() }))
+        ChatRepository(account.uid, ChatMediaTransfer(drive))
+    }
     val listVm: ChatListViewModel = viewModel(
         viewModelStoreOwner = owner, key = "chat-list",
         factory = viewModelFactory { initializer { ChatListViewModel(repo, account.uid) } },

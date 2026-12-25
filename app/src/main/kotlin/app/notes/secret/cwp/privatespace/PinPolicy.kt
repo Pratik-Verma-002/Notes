@@ -15,7 +15,8 @@ object PinPolicy {
         val digits = pin.map { it - '0' }
         val steps = digits.zipWithNext { a, b -> b - a }
         if (steps.all { it == 1 } || steps.all { it == -1 }) return true
-        if (pin.substring(0, 3) == pin.substring(3)) return true            // 121212, 123123
+        if (pin.substring(0, 3) == pin.substring(3)) return true            // 123123
+        if (pin.substring(0, 2).repeat(3) == pin) return true               // 121212
         return pin in setOf("101010", "112233", "131313", "159753", "112358")
     }
 

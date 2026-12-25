@@ -47,7 +47,7 @@ This project is open-source. Feel free to use it as a base for your own applicat
 
 Code lives in `app/src/main/kotlin/app/notes/secret/cwp/drive/`. Scope used: `drive.file` only.
 
-### 1. Google Cloud Console (project `notes-app-by-cwp`)
+### 1. Google Cloud Console (project `notes-app-bycwp`)
 1. **APIs & Services > Library**: enable **Google Drive API**.
 2. **OAuth consent screen**: set app name and support email, add scope `.../auth/drive.file`. While in *Testing*, add every test Google account under **Test users**.
 3. **Credentials > Create credentials > OAuth client ID > Android**:

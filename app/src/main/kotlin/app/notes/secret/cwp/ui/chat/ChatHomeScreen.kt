@@ -6,7 +6,13 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,23 +85,25 @@ fun ChatHomeScreen(
     val profiles by vm.profiles.collectAsState()
     val error by vm.error.collectAsState()
     var query by remember { mutableStateOf("") }
-    var showArchived by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("all") }   // all | unread | pinned | archived
+    val showArchived = filter == "archived"
     var menuFor by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
 
     val visible = chats
         .filter { it.archived == showArchived }
+        .filter { filter != "unread" || it.unread > 0 }
+        .filter { filter != "pinned" || it.pinned }
         .filter {
             val p = profiles[it.otherUid]
             query.isBlank() || p?.fullName.orEmpty().contains(query, true) || p?.username.orEmpty().contains(query, true) || it.lastText.contains(query, true)
         }
         .sortedWith(compareByDescending<ChatSummary> { it.pinned }.thenByDescending { it.updatedAt })
 
+    Box(Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().then(if (embedded) Modifier.statusBarsPadding() else Modifier.systemBarsPadding()).padding(horizontal = 16.dp)) {
         Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Private Chat", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-            GlassIconButton(Icons.Outlined.Add, "New chat", onNewChat, tint = BrandBlue)
-            Spacer(Modifier.width(8.dp))
+            Text("Chats", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
             GlassIconButton(Icons.Outlined.Settings, "Chat settings", onSettings)
             Spacer(Modifier.width(8.dp))
             GlassIconButton(Icons.AutoMirrored.Outlined.ExitToApp, "Lock and return to Notes", onExitToNotes)
@@ -105,8 +113,10 @@ fun ChatHomeScreen(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Pill("Chats", !showArchived, { showArchived = false })
-            Pill("Archived", showArchived, { showArchived = true })
+            Pill("All", filter == "all", { filter = "all" })
+            Pill("Unread", filter == "unread", { filter = "unread" })
+            Pill("Favourites", filter == "pinned", { filter = "pinned" })
+            Pill("Archived", filter == "archived", { filter = "archived" })
         }
         if (error != null) {
             Text(error.orEmpty(), color = DangerRed, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
@@ -114,12 +124,19 @@ fun ChatHomeScreen(
         if (visible.isEmpty()) {
             EmptyState(
                 if (query.isNotBlank()) "No chats match your search."
+                else if (filter == "unread") "No unread chats."
+                else if (filter == "pinned") "No favourite chats yet.\nLong-press a chat and choose Pin."
                 else if (showArchived) "No archived chats."
                 else "No chats yet.\nTap + and find someone by their exact username."
             )
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(visible, key = { it.id }) { c ->
+            // All rows sit in one rounded white card, like the new design.
+            LazyColumn(
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(24.dp)),
+                contentPadding = PaddingValues(vertical = 6.dp),
+            ) {
+                itemsIndexed(visible, key = { _, c -> c.id }) { index, c ->
                     val p = profiles[c.otherUid]
                     val name = p?.fullName?.ifBlank { null } ?: p?.username ?: "Loading\u2026"
                     Box {
@@ -130,6 +147,7 @@ fun ChatHomeScreen(
                             unread = c.unread,
                             pinned = c.pinned,
                             muted = c.muted,
+                            mine = c.lastSenderId == vm.myUid && c.lastText.isNotEmpty(),
                             onClick = { onOpenChat(c) },
                             onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuFor = c.id },
                         )
@@ -144,9 +162,18 @@ fun ChatHomeScreen(
                             ),
                         )
                     }
+                    if (index < visible.lastIndex) HorizontalDivider(Modifier.padding(start = 82.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
+                item { Spacer(Modifier.height(84.dp)) }
             }
         }
+    }
+    // Round "new chat" button, bottom right.
+    Box(
+        Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp).size(58.dp).shadow(10.dp, CircleShape, clip = false).clip(CircleShape)
+            .background(BrandBlue).clickable(onClick = onNewChat),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Outlined.Add, contentDescription = "New chat", tint = Color.White, modifier = Modifier.size(28.dp)) }
     }
 }
 
@@ -159,24 +186,26 @@ private fun ChatRow(
     unread: Int,
     pinned: Boolean,
     muted: Boolean,
+    mine: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(12.dp),
+        modifier = Modifier.fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(name, 52.dp)
         Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
             Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                preview, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (unread > 0) FontWeight.Medium else FontWeight.Normal,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                if (mine) Icon(Icons.Filled.Done, contentDescription = "Sent", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp).size(15.dp))
+                Text(
+                    preview, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
         }
         Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
             Text(time, fontSize = 12.sp, color = if (unread > 0) BrandBlue else MaterialTheme.colorScheme.onSurfaceVariant)

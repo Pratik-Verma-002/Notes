@@ -1,7 +1,89 @@
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+}
+
+// ---- Rust native engine (../native) ------------------------------------------------------------------------
+// Every build compiles the engine with cargo-ndk and regenerates its Kotlin bindings, so the two can't drift.
+// Needs: Rust (rustup), `cargo install cargo-ndk`, and the Android NDK. See README_NATIVE.md.
+val nativeAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+val nativeCrate = rootProject.layout.projectDirectory.dir("native")
+val rustSources = fileTree(nativeCrate) { exclude("target/**") }
+
+abstract class CargoNdkTask : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Input abstract val abis: ListProperty<String>
+    @get:Internal abstract val crateDir: DirectoryProperty
+    @get:Internal abstract val ndkDir: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val execOps: ExecOperations
+
+    @TaskAction
+    fun build() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        val targets = abis.get().flatMap { listOf("-t", it) }
+        execOps.exec {
+            workingDir = crateDir.get().asFile
+            environment("ANDROID_NDK_HOME", ndkDir.get().asFile.absolutePath)
+            commandLine(listOf("cargo", "ndk") + targets + listOf("--platform", "26", "-o", out.absolutePath, "build", "--release", "--locked"))
+        }
+    }
+}
+
+abstract class UniffiBindgenTask : DefaultTask() {
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val libraries: DirectoryProperty
+    @get:Internal abstract val crateDir: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val execOps: ExecOperations
+
+    @TaskAction
+    fun generate() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        val library = libraries.get().asFile.resolve("arm64-v8a/libnotes_engine.so")
+        execOps.exec {
+            workingDir = crateDir.get().asFile
+            commandLine(
+                "cargo", "run", "--locked", "--features", "bindgen", "--bin", "uniffi-bindgen", "--",
+                "generate", "--library", library.absolutePath, "--language", "kotlin", "--no-format", "--out-dir", out.absolutePath,
+            )
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val suffix = variant.name.replaceFirstChar { it.uppercase() }
+        val cargo = tasks.register<CargoNdkTask>("cargoNdk$suffix") {
+            sources.from(rustSources)
+            abis.set(nativeAbis)
+            crateDir.set(nativeCrate)
+            ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+        }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargo, CargoNdkTask::outputDir)
+        val bindgen = tasks.register<UniffiBindgenTask>("uniffiBindings$suffix") {
+            libraries.set(cargo.flatMap { it.outputDir })
+            crateDir.set(nativeCrate)
+        }
+        variant.sources.java?.addGeneratedSourceDirectory(bindgen, UniffiBindgenTask::outputDir)
+    }
+}
+
+// JVM unit tests call the real engine through a desktop build of the same library.
+val cargoHostBuild = tasks.register<Exec>("cargoHostBuild") {
+    workingDir = nativeCrate.asFile
+    commandLine("cargo", "build", "--release", "--locked")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(cargoHostBuild)
+    systemProperty("jna.library.path", nativeCrate.dir("target/release").asFile.absolutePath)
 }
 
 // Firebase config. The google-services plugin needs app/google-services.json; without it the app still builds and
@@ -65,14 +147,15 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        // Real phones are arm64 or 32-bit ARM. Leaving out the x86 emulator libraries makes the APK much smaller
-        // (the WebRTC library used for calls is the biggest part).
+        // arm64 and 32-bit ARM phones, plus x86_64 and x86 (emulators, Chromebooks). Releases also ship one APK per ABI.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += nativeAbis
         }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    ndkVersion = "28.2.13676358"
 
     signingConfigs {
         if (hasReleaseSigning) {
@@ -115,6 +198,10 @@ android {
 }
 
 dependencies {
+    // UniFFI bindings load the Rust library through JNA (AAR on Android, JAR for JVM unit tests).
+    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+    testImplementation(libs.jna)
+
 //    Compose and relative libraries version management
     implementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -124,6 +211,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:${libs.versions.lifecycleVersion.get()}")
 
 //    Compose Preview tool
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -139,7 +227,6 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.config)
-    implementation(libs.firebase.storage)
     implementation(libs.livekit.android)
     implementation(libs.androidx.fragment)
 

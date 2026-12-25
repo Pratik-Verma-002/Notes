@@ -24,6 +24,12 @@ class MainActivity : FragmentActivity() {
         setContent { NotesRoot(graph, driveAuth) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Back from a picker or viewer: normal auto-lock applies again.
+        graph.privateSession.endExternalPick()
+    }
+
     override fun onStop() {
         super.onStop()
         // Never lose what the user typed if the app is backgrounded or killed.

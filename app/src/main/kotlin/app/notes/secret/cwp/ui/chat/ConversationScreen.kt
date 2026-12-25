@@ -115,6 +115,9 @@ private fun dayOf(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefau
 /** Widest a bubble may be: 80% of the screen width, so the chat fits small phones and tablets alike. */
 internal val LocalBubbleMax = compositionLocalOf { 280.dp }
 
+/** Lets media bubbles pause the auto-lock while another app is opened. */
+internal val LocalPrivateSession = staticCompositionLocalOf<PrivateSpaceSession?> { null }
+
 @Composable
 fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (video: Boolean) -> Unit = {}, session: PrivateSpaceSession? = null) {
     val messages by vm.messages.collectAsState()
@@ -123,6 +126,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
     val editing by vm.editing.collectAsState()
     val error by vm.error.collectAsState()
     val uploading by vm.uploading.collectAsState()
+    val uploadUi by vm.uploadUi.collectAsState()
     val loaded by vm.loaded.collectAsState()
     val loadingOlder by vm.loadingOlderMessages.collectAsState()
     val olderFailed by vm.olderFailed.collectAsState()
@@ -158,7 +162,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val bubbleMax = maxWidth * 0.8f
-            CompositionLocalProvider(LocalBubbleMax provides bubbleMax) {
+            CompositionLocalProvider(LocalBubbleMax provides bubbleMax, LocalPrivateSession provides session) {
                 when {
                     !loaded && messages.isEmpty() -> MessageSkeleton(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
                     loaded && messages.isEmpty() && (endReached || !loadingOlder) && !olderFailed -> Column(
@@ -234,7 +238,9 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
             }
         }
 
-        if (uploading > 0) {
+        // Photos and files get the popup; quick voice messages only get a small "sending" chip.
+        uploadUi?.let { UploadDialog(it, onCancel = { vm.cancelUploads() }) }
+        if (uploading > 0 && uploadUi == null) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp).clip(RoundedCornerShape(50)).background(BrandBlue.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -247,7 +253,10 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
             text = draft, onChange = { draft = it },
             session = session,
             onSend = { vm.send(draft); draft = "" },
-            onPick = { uri -> vm.sendUri(context.contentResolver, uri) },
+            onPick = { uri ->
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                vm.sendUri(context.contentResolver, uri, lowRam = am.isLowRamDevice || am.memoryClass <= 128)
+            },
             onVoice = { file, ms -> vm.sendVoice(file, ms) },
         )
     }
@@ -372,7 +381,7 @@ private fun Bubble(m: ChatMessage, vm: ConversationViewModel, mine: Boolean, mod
     val subtle = if (mine) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
     val base = modifier.widthIn(max = LocalBubbleMax.current).clip(shape)
     val styled = if (mine) base.background(Brush.linearGradient(listOf(BrandBlue, Color(0xFF3D86FF))))
-    else base.background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+    else base.background(if (app.notes.secret.cwp.ui.isDarkColors) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEEF2F6))
 
     Column(modifier = styled.padding(horizontal = 12.dp, vertical = 7.dp)) {
         if (m.replyText != null && !m.deleted) {

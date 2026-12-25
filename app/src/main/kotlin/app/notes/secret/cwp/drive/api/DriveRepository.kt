@@ -11,7 +11,7 @@ import java.security.MessageDigest
 /** Folder layout inside the user's Drive. Everything lives under one app-created "Notes App" root. */
 enum class DriveFolder(val folderName: String) {
     Backups("Backups"), Attachments("Attachments"), Images("Images"), Videos("Videos"),
-    Audio("Audio"), Documents("Documents"), Exports("Exports"),
+    Audio("Audio"), Documents("Documents"), Exports("Exports"), ChatMedia("Chat media"),
 }
 
 data class RemoteBackup(val fileId: String, val name: String, val sizeBytes: Long?, val createdAtEpochMs: Long, val formatVersion: Int?)
@@ -96,6 +96,8 @@ class DriveRepository(
         r { api.download(fileId, sink, onProgress) }
 
     suspend fun fileExists(fileId: String): Boolean = r { api.exists(fileId) }
+    suspend fun shareByLink(fileId: String) = r { api.makePublic(fileId) }
+    suspend fun deleteFile(fileId: String) = r { api.delete(fileId) }
     suspend fun storageQuota() = r { api.storageQuota() }
 
     // ---- helpers --------------------------------------------------------------------------------------------

@@ -13,7 +13,16 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import app.notes.secret.cwp.nativeengine.NativeEngine
+import app.notes.secret.cwp.nativeengine.VideoPipeline
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 data class SearchState(
@@ -220,7 +229,21 @@ class ConversationViewModel(
     }
 
     /** An attachment picked from the phone. Mime type, name and size come from the content resolver. */
-    fun sendUri(resolver: ContentResolver, uri: Uri) {
+    private val _uploadUi = MutableStateFlow<UploadUi?>(null)
+    /** What the "Preparing your file" popup shows. Null when nothing is being sent: the popup is then gone. */
+    val uploadUi: StateFlow<UploadUi?> = _uploadUi.asStateFlow()
+
+    private val uploadMutex = Mutex()
+    private val uploadJobs = mutableSetOf<Job>()
+    private var batchTotal = 0
+    private var batchDone = 0
+
+    /**
+     * A file the person picked. It is first copied into this app (the picker's temporary access can end, and slow
+     * file managers stall the upload), images are shrunk, and only then uploaded. [lowRam] picks smaller images
+     * and a lighter decoder for weak phones.
+     */
+    fun sendUri(resolver: ContentResolver, uri: Uri, lowRam: Boolean = false) {
         var name = "file"; var size = -1L
         runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -228,14 +251,44 @@ class ConversationViewModel(
             }
         }
         val mime = resolver.getType(uri) ?: "application/octet-stream"
-        uploadMedia(uri, mime, name, size, 0L, deleteAfter = null)
+        enqueueUpload(resolver, uri, mime, name, size, 0L, lowRam, showPopup = true, deleteAfter = null)
     }
 
     /** A recorded voice note (m4a). The temporary file is deleted after the upload. */
     fun sendVoice(file: File, durationMs: Long) =
-        uploadMedia(Uri.fromFile(file), "audio/mp4", "Voice message.m4a", file.length(), durationMs, deleteAfter = file)
+        enqueueUpload(null, Uri.fromFile(file), "audio/mp4", "Voice message.m4a", file.length(), durationMs, false, showPopup = false, deleteAfter = file)
 
-    private fun uploadMedia(uri: Uri, mime: String, name: String, size: Long, durationMs: Long, deleteAfter: File?) {
+    /** Re-encodes a large video with the hardware codecs; null keeps the original (unsupported phone or format). */
+    private suspend fun compressVideo(source: PreparedFile, work: File, lowRam: Boolean): PreparedFile? {
+        val engine = NativeEngine.clientOrNull()?.engine ?: return null
+        val out = File(work, "tc_${System.nanoTime()}.mp4")
+        return try {
+            VideoPipeline(engine).transcode(source.file, out, if (lowRam) 640 else 1280, if (lowRam) 1_200_000 else 2_500_000) { f ->
+                _uploadUi.value = _uploadUi.value?.copy(fraction = f)
+            }
+            if (out.length() in 1 until source.size) {
+                PreparedFile(out, "video/mp4", "${source.name.substringBeforeLast('.', source.name)}.mp4", out.length())
+            } else {
+                out.delete()
+                null
+            }
+        } catch (e: CancellationException) {
+            out.delete()
+            throw e
+        } catch (e: Exception) {
+            out.delete()
+            null
+        }
+    }
+
+    fun cancelUploads() {
+        uploadJobs.toList().forEach { it.cancel() }
+    }
+
+    private fun enqueueUpload(
+        resolver: ContentResolver?, uri: Uri, mime: String, name: String, size: Long, durationMs: Long,
+        lowRam: Boolean, showPopup: Boolean, deleteAfter: File?,
+    ) {
         if (size > MAX_MEDIA_BYTES) {
             _error.value = "That file is too large. The limit is 25 MB."
             deleteAfter?.delete()
@@ -244,16 +297,56 @@ class ConversationViewModel(
         val replyTarget = _replyTo.value
         _replyTo.value = null
         _uploading.value += 1
-        viewModelScope.launch {
+        if (showPopup) batchTotal += 1
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val work = File(mediaDir, "upload_tmp").apply { mkdirs() }
+            val made = mutableListOf<File>()
             try {
-                repo.sendMedia(chatId, otherUid, uri, mediaKindFor(mime), mime, name, size.coerceAtLeast(0L), durationMs, replyTarget)
-            } catch (e: Exception) {
-                _error.value = "Couldn't send the attachment. Check your connection and try again."
+                uploadMutex.withLock {
+                    if (showPopup) _uploadUi.value = UploadUi(name, size, preparing = true, fraction = 0f, index = batchDone + 1, total = batchTotal)
+                    // Attempt 1: normal quality. Attempt 2 (after a failure): a much smaller copy, for weak phones or slow networks.
+                    var attempt = 0
+                    while (true) {
+                        var prepared = withContext(Dispatchers.IO) {
+                            prepareForUpload(resolver, uri, mime, name, size, work, lowRam, attempt)
+                        }
+                        made += prepared.file
+                        if (prepared.mime.startsWith("video/") && prepared.size > COMPRESS_VIDEO_ABOVE) {
+                            compressVideo(prepared, work, lowRam)?.let { smaller ->
+                                made += smaller.file
+                                prepared = smaller
+                            }
+                        }
+                        if (showPopup) _uploadUi.value = UploadUi(prepared.name, prepared.size, preparing = false, fraction = 0f, index = batchDone + 1, total = batchTotal)
+                        try {
+                            repo.sendMedia(
+                                chatId, otherUid, prepared.file, mediaKindFor(prepared.mime), prepared.mime, prepared.name,
+                                prepared.size, durationMs, replyTarget,
+                            ) { f -> if (showPopup) _uploadUi.value = _uploadUi.value?.copy(fraction = f) }
+                            break
+                        } catch (e: Throwable) {
+                            if (e is CancellationException) throw e
+                            if (attempt >= 1 || !isRetryableWithSmallerFile(e, prepared.mime)) throw e
+                            attempt++
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                if (e is CancellationException) { /* the person pressed Cancel */ }
+                else _error.value = describeUploadError(e)
             } finally {
-                _uploading.value -= 1
+                made.forEach { it.delete() }
                 deleteAfter?.delete()
+                uploadJobs.remove(coroutineContext[Job])
+                _uploading.value -= 1
+                if (showPopup) {
+                    batchDone += 1
+                    if (batchDone >= batchTotal || uploadJobs.none { it.isActive }) { batchDone = 0; batchTotal = 0; _uploadUi.value = null }
+                }
             }
         }
+        uploadJobs.add(job)
+        job.start()
     }
 
     /** Downloads an attachment (cached for this conversation) and returns the file. */
@@ -266,7 +359,13 @@ class ConversationViewModel(
         mediaDir.deleteRecursively()
     }
 
-    fun delete(m: ChatMessage) { viewModelScope.launch { runCatching { repo.delete(chatId, m.id) } } }
+    fun delete(m: ChatMessage) {
+        viewModelScope.launch {
+            runCatching { repo.delete(chatId, m.id) }
+            // The encrypted copy of a photo/file/voice message is also removed from the sender's Drive.
+            if (m.senderId == myUid && m.mediaKey != null) m.mediaPath?.let { repo.deleteDriveCopy(it.substringAfterLast('/')) }
+        }
+    }
 
     fun react(m: ChatMessage, emoji: String) {
         val mine = m.reactions[myUid]
@@ -275,3 +374,6 @@ class ConversationViewModel(
 
     fun clearError() { _error.value = null }
 }
+
+/** Videos bigger than this are compressed before sending. */
+private const val COMPRESS_VIDEO_ABOVE = 8L * 1024 * 1024

@@ -32,8 +32,10 @@ data class ChatMessage(
     val readAt: Long?,
     /** "text", "image", "video", "audio" or "file". */
     val type: String = "text",
-    /** Firebase Storage path of the attachment (chat_media/<chatId>/<id>). */
+    /** Where the attachment is: chat_media/<chatId>/<Google Drive file id>. */
     val mediaPath: String? = null,
+    /** Base64 key that opens the encrypted attachment on Google Drive (only chat members can read this message). */
+    val mediaKey: String? = null,
     val mediaMime: String? = null,
     val mediaName: String? = null,
     val mediaSize: Long = 0L,
