@@ -1,6 +1,7 @@
 name: Android Release
 
-# Builds a signed release APK and AAB. Runs on version tags (v1.2.3) or manually.
+# Builds one signed App Bundle and, from it, per-architecture APKs, a universal APK, APKS and XAPK, then publishes
+# them to a GitHub Release. Runs on version tags (v1.2.3) or manually. Never runs for pull requests.
 on:
   push:
     tags: ['v*']
@@ -12,6 +13,10 @@ permissions:
 concurrency:
   group: android-release-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  BUNDLETOOL_VERSION: '1.18.1'
+  BUNDLETOOL_SHA256: '675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c'
 
 jobs:
   build:
@@ -40,7 +45,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
-          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 
       - name: Cache Cargo downloads and build output
         uses: actions/cache@v4
@@ -128,105 +133,40 @@ jobs:
           echo "EXPECTED_CERT_SHA256=$fp" >> "$GITHUB_ENV"
           echo "Keystore, alias and key password verified. Certificate SHA-256: $fp"
 
-      - name: Build signed release APK and AAB
+      # Everything released is derived from this one signed App Bundle.
+      - name: Build signed release App Bundle
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon --no-configuration-cache --no-build-cache --stacktrace assembleRelease bundleRelease
-
-      - name: Verify artifacts are signed with the release key
         run: |
-          set -euo pipefail
-          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
-          AAB=$(find app/build/outputs/bundle/release -name '*.aab' | head -n 1)
-          [ -n "$APK" ] && [ -n "$AAB" ] || { echo "::error::Release APK or AAB not found."; exit 1; }
-          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          # Lowercase hex with no colons/spaces/CR, so keytool ("AB:CD:..") and apksigner ("abcd..") compare equal.
-          norm() { tr -d ': \r\n\t' | tr 'A-F' 'a-f'; }
-          EXPECTED=$(printf '%s' "$EXPECTED_CERT_SHA256" | norm)
-          [ -n "$EXPECTED" ] || { echo "::error::Expected certificate fingerprint is empty."; exit 1; }
-          "$APKSIGNER" verify --verbose "$APK"
-          CERTS=$("$APKSIGNER" verify --print-certs "$APK")
-          # Every signer's SHA-256 digest (public information), normalized.
-          APK_FPS=$(printf '%s\n' "$CERTS" | awk '/certificate SHA-256 digest/{print $NF}' | while read -r l; do printf '%s\n' "$l" | norm; echo; done | grep -v '^$' || true)
-          if ! printf '%s\n' "$APK_FPS" | grep -qx "$EXPECTED"; then
-            echo "::error::APK is not signed with the release key."
-            echo "Expected (keystore) SHA-256 : $EXPECTED"
-            echo "APK signer SHA-256 digest(s):"; printf '%s\n' "$APK_FPS"
-            printf '%s\n' "$CERTS" | grep -E 'certificate DN|SHA-256' || true
-            echo "Hint: if the APK digest is a well-known debug key (CN=Android Debug), Gradle fell back to the debug keystore. See the 'signingReport' step output below."
-            exit 1
-          fi
-          apk_fp="$EXPECTED"
-          # jarsigner exits 0 even for unsigned jars, so check its message and the signer certificate explicitly.
-          jarsigner -verify "$AAB" 2>&1 | grep -q 'jar verified' || { echo "::error::AAB is not signed or fails verification."; exit 1; }
-          aab_fp=$(keytool -printcert -jarfile "$AAB" 2>/dev/null | awk '/SHA256:/{print $NF; exit}' | tr -d ':' | tr 'A-F' 'a-f')
-          [ "$aab_fp" = "$EXPECTED" ] || { echo "::error::AAB is not signed with the release key."; exit 1; }
-          echo "APK signed with expected release certificate: $apk_fp"
-          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
-          echo "AAB_PATH=$AAB" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon --no-configuration-cache --no-build-cache --stacktrace bundleRelease
+          test -s app/build/outputs/bundle/release/app-release.aab
 
-      # Checks that the APK carries every signature scheme (V1, V2, V3, V4) and has its V4 .idsig file.
-      # The key never changes: the same keystore, alias and passwords from the repository secrets are used.
-      - name: Verify signature schemes V1-V4 and the .idsig file
+      - name: Download Bundletool (pinned and checksum-verified)
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          echo "${BUNDLETOOL_SHA256}  $RUNNER_TEMP/bundletool.jar" | sha256sum --check --strict
+
+      - name: Generate, sign, verify and package all release formats
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          IDSIG="${APK_PATH}.idsig"
-          # Is there a V1 (JAR) signature inside the APK, and a V4 .idsig next to it?
-          HAS_V1=0
-          unzip -l "$APK_PATH" | grep -qE 'META-INF/[^/]+\.(RSA|DSA|EC)$' && HAS_V1=1
-          if [ ! -s "$IDSIG" ] || [ "$HAS_V1" = 0 ]; then
-            echo "Gradle did not write every signature (V1 present: $HAS_V1, .idsig present: $([ -s "$IDSIG" ] && echo 1 || echo 0))."
-            echo "Signing again with apksigner and the same release key, with all four schemes forced on."
-            rm -f "$IDSIG"
-            "$APKSIGNER" sign --ks "$KEYSTORE_FILE" --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
-              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled true \
-              --in "$APK_PATH" --out "$RUNNER_TEMP/resigned.apk"
-            mv -f "$RUNNER_TEMP/resigned.apk" "$APK_PATH"
-            mv -f "$RUNNER_TEMP/resigned.apk.idsig" "$IDSIG"
-          fi
-          [ -s "$IDSIG" ] || { echo "::error::The V4 signature file (.idsig) was not produced."; exit 1; }
-          # V2, V3 and V4 are checked the way a modern phone checks them (the V4 file is passed explicitly).
-          OUT=$("$APKSIGNER" verify --verbose --print-certs --v4-signature-file "$IDSIG" "$APK_PATH")
-          # apksigner skips V1 when the app needs Android 7+, so V1 is checked as an Android 6 device would (min SDK 21-23).
-          OUT_V1=$("$APKSIGNER" verify --verbose --min-sdk-version 21 --max-sdk-version 23 "$APK_PATH")
-          printf '%s\n' "$OUT" | grep -E '^(Verifies|Verified using|Number of signers)' || true
-          printf '%s\n' "$OUT_V1" | grep -E '^Verified using v1' || true
-          ok=1
+          export AAB=app/build/outputs/bundle/release/app-release.aab
+          export BUNDLETOOL="$RUNNER_TEMP/bundletool.jar"
+          export OUT="$RUNNER_TEMP/release"
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          scripts/package-release.sh
           {
-            echo "### APK signature schemes"
-            echo "| Scheme | Verified |"
-            echo "|---|---|"
+            echo "### Release files"
+            echo '```'
+            cat "$OUT/SHA256SUMS.txt"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          for scheme in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)" "v4 scheme (APK Signature Scheme v4)"; do
-            if [ "${scheme%% *}" = "v1" ]; then SRC="$OUT_V1"; else SRC="$OUT"; fi
-            if printf '%s\n' "$SRC" | grep -qF "Verified using $scheme: true"; then
-              echo "| $scheme | yes |" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "| $scheme | NO |" >> "$GITHUB_STEP_SUMMARY"
-              echo "::error::$scheme did not verify."
-              ok=0
-            fi
-          done
-          [ "$ok" = 1 ] || exit 1
-          # Same release certificate as before (the key has not changed).
-          printf '%s\n' "$OUT" | awk '/certificate SHA-256 digest/{print $NF}' | tr -d ':' | tr 'A-F' 'a-f' | grep -qx "$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ': \r\n\t' | tr 'A-F' 'a-f')" \
-            || { echo "::error::APK certificate changed after signing."; exit 1; }
-          echo "IDSIG_PATH=$IDSIG" >> "$GITHUB_ENV"
-          echo "All four signature schemes verified; V4 signature file: $IDSIG"
-
-      - name: Verify native libraries (ABIs, CPU type, 16 KB alignment)
-        run: |
-          set -euo pipefail
-          scripts/verify-native.sh "$APK_PATH"
-          scripts/verify-native.sh "$AAB_PATH"
 
       # Runs only if an earlier step failed. signingReport prints which keystore path/alias Gradle uses and the
       # certificate fingerprints (public data). It never prints passwords.
@@ -241,24 +181,36 @@ jobs:
           ./gradlew --no-daemon --no-configuration-cache -q :app:signingReport 2>&1 | grep -E 'Variant:|Config:|Store:|Alias:|SHA-256|Valid until' | grep -iA6 -B1 'Variant: release' || true
 
       # Only the built APK/AAB are uploaded. The keystore lives in $RUNNER_TEMP and is never an artifact.
-      - name: Upload release artifacts
+      - name: Upload release files
         uses: actions/upload-artifact@v4
         with:
-          name: signed-release
-          path: |
-            ${{ env.APK_PATH }}
-            ${{ env.IDSIG_PATH }}
-            ${{ env.AAB_PATH }}
+          name: android-release-files
+          path: ${{ runner.temp }}/release/
           if-no-files-found: error
-          retention-days: 30
 
-      - name: Attach to GitHub Release (tag builds only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      # Only needed for uploading to Google Play; it is deliberately not attached to the GitHub Release.
+      - name: Upload App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-bundle
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Publish all files to one GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" "$APK_PATH" "$IDSIG_PATH" "$AAB_PATH" --clobber
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="$GITHUB_REF_NAME"; else tag="build-${GITHUB_RUN_NUMBER}"; fi
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Notes App $tag" --draft \
+              --notes "Pick the file for your phone. Most phones: android-arm64-v8a.zip. Older 32-bit phones: android-armeabi-v7a.zip. Not sure: android-universal.zip. Check downloads against SHA256SUMS.txt."
+          fi
+          cd "$RUNNER_TEMP/release"
+          gh release upload "$tag" android-arm64-v8a.zip android-armeabi-v7a.zip android-x86_64.zip android-x86.zip \
+            android-universal.zip android-apks.zip android-xapk.zip SHA256SUMS.txt --clobber
+          # Publish only after every file is attached.
+          gh release edit "$tag" --draft=false
 
       - name: Delete keystore
         if: always()
