@@ -59,6 +59,9 @@ import app.notes.secret.cwp.chat.UpdatesViewModel
 import app.notes.secret.cwp.ui.Avatar
 import app.notes.secret.cwp.ui.BrandBlue
 import app.notes.secret.cwp.ui.DangerRed
+import app.notes.secret.cwp.ui.GlassNavBar
+import app.notes.secret.cwp.ui.GlassTab
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import app.notes.secret.cwp.ui.glass.GlassIconButton
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -86,6 +89,7 @@ fun PrivateHomeShell(
     val chats by listVm.chats.collectAsState()
     val unreadTotal = chats.filter { !it.archived && !it.muted }.sumOf { it.unread }
 
+    val backdrop = rememberLayerBackdrop()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when (tab) {
@@ -97,30 +101,19 @@ fun PrivateHomeShell(
                 HomeTab.Calls -> CallsTab(callsVm, listVm, onCall, onExitToNotes)
             }
         }
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-            HomeTab.values().forEach { t ->
-                val selected = t == tab
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { tabName = t.name },
-                    icon = {
-                        val icon = when (t) {
-                            HomeTab.Chats -> if (selected) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline
-                            HomeTab.Updates -> if (selected) Icons.Filled.DonutLarge else Icons.Outlined.DonutLarge
-                            HomeTab.Calls -> if (selected) Icons.Filled.Call else Icons.Outlined.Call
-                        }
-                        if (t == HomeTab.Chats && unreadTotal > 0) {
-                            BadgedBox(badge = { Badge { Text(if (unreadTotal > 99) "99+" else "$unreadTotal") } }) { Icon(icon, contentDescription = t.label) }
-                        } else Icon(icon, contentDescription = t.label)
-                    },
-                    label = { Text(t.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, fontSize = 12.sp) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Color.White, selectedTextColor = BrandBlue, indicatorColor = BrandBlue,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                )
-            }
-        }
+        // The same draggable capsule as the notes app.
+        GlassNavBar(
+            backdrop = backdrop,
+            tabs = listOf(
+                GlassTab("Chats", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble, badge = unreadTotal),
+                GlassTab("Updates", Icons.Outlined.DonutLarge, Icons.Filled.DonutLarge),
+                GlassTab("Calls", Icons.Outlined.Call, Icons.Filled.Call),
+            ),
+            selectedIndex = tab.ordinal,
+            onSelect = { i -> HomeTab.values().getOrNull(i)?.let { tabName = it.name } },
+            solid = true,
+            modifier = Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+        )
     }
 }
 

@@ -27,7 +27,7 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         // Back from a picker or viewer: normal auto-lock applies again.
-        graph.privateSession.endExternalPick()
+        graph.privateSession.onForeground()
     }
 
     override fun onStop() {
@@ -35,6 +35,6 @@ class MainActivity : FragmentActivity() {
         // Never lose what the user typed if the app is backgrounded or killed.
         graph.persistDraft?.invoke()
         // Backgrounding locks the Private Space. A rotation also stops the Activity, so it is excluded.
-        if (!isChangingConfigurations && !graph.privateSession.externalPickActive()) graph.privateSession.lock()
+        if (!isChangingConfigurations) graph.privateSession.onBackground()
     }
 }

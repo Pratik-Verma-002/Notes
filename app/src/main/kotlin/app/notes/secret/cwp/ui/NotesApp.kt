@@ -131,10 +131,11 @@ private fun NotesRootContent(graph: AppGraph, driveAuth: DriveAuthManager) {
     // If the video can't play, the remote-configured BrandedSplash is shown instead.
     var videoSplashFailed by rememberSaveable { mutableStateOf(false) }
     var loadingDone by rememberSaveable { mutableStateOf(graph.splashShown) }
+    var splashDark by remember { mutableStateOf(false) }
     if (!splashDone) {
-        ApplySystemBars(dark = false)
+        ApplySystemBars(dark = splashDark)
         if (!videoSplashFailed) {
-            VideoSplash(onFinished = { splashDone = true }, onFailed = { videoSplashFailed = true })
+            VideoSplash(onFinished = { splashDone = true }, onFailed = { videoSplashFailed = true }, onDarkChange = { splashDark = it })
         } else {
             BrandedSplash(ui.splash) { splashDone = true }
         }
@@ -191,6 +192,8 @@ private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGr
     val fontSize by vm.settings.fontSize.collectAsState()
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var tabName by rememberSaveable { mutableStateOf(Tab.Home.name) }
+    // Offered right after opening the app (also after an update or reinstall), but never on top of an open note.
+    var backupPrompt by rememberSaveable { mutableStateOf(!graph.backupPromptShown) }
     val tab = Tab.valueOf(tabName)
     val toastState = remember { AppToastState() }
 
@@ -241,6 +244,10 @@ private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGr
                     },
                     dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
                 )
+            }
+            if (backupPrompt && draft == null && viewingId == null && overlay == null) {
+                fun close() { backupPrompt = false; graph.backupPromptShown = true }
+                BackupPrompt(auth, vm, account, onDismiss = { close() }, onRestore = { close(); overlay = "drive" })
             }
             AppToastHost(toastState)
         }

@@ -17,6 +17,8 @@ class AppGraph(app: Application) {
 
     /** The branded splash is shown once per launch, not on every screen rotation. */
     @Volatile var splashShown = false
+    /** The "Back up your data" prompt is offered once each time the app is started. */
+    @Volatile var backupPromptShown = false
 
     /** Set by the signed-in UI so the Activity can save a half-typed note when the app goes to the background. */
     @Volatile var persistDraft: (() -> Unit)? = null

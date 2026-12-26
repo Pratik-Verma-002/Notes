@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * In-memory authentication state for the Private Space (never persisted).
- * Fingerprint first -> passcode -> unlocked. Locked again on background, timeout, or when returning to Notes.
+ * Fingerprint first -> passcode -> unlocked. Locked again on timeout, after [AWAY_GRACE_MS] in the background, or
+ * when returning to Notes. A short trip to another app keeps the open chat where it was.
  */
 class PrivateSpaceSession {
     private val _unlocked = MutableStateFlow(false)
@@ -43,7 +44,23 @@ class PrivateSpaceSession {
     fun externalPickActive(): Boolean = SystemClock.elapsedRealtime() < pickUntil
 
     fun touch() { lastTouch = SystemClock.elapsedRealtime() }
-    fun idleMs(): Long = if (externalPickActive()) 0L else SystemClock.elapsedRealtime() - lastTouch
+    fun idleMs(): Long = if (externalPickActive() || leftAt > 0L) 0L else SystemClock.elapsedRealtime() - lastTouch
 
-    private companion object { const val PICK_GRACE_MS = 2 * 60 * 1000L }
+    @Volatile private var leftAt = 0L
+
+    /** The app went to the background. Nothing is locked yet. */
+    fun onBackground() { leftAt = SystemClock.elapsedRealtime() }
+
+    /** The app is visible again: lock only if the person was away too long. */
+    fun onForeground() {
+        val since = leftAt
+        leftAt = 0L
+        if (since > 0L && SystemClock.elapsedRealtime() - since > AWAY_GRACE_MS) lock()
+        endExternalPick()
+    }
+
+    private companion object {
+        const val PICK_GRACE_MS = 2 * 60 * 1000L
+        const val AWAY_GRACE_MS = 3 * 60 * 1000L
+    }
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -91,6 +92,35 @@ class NotesViewModel(app: Application, account: Account) : AndroidViewModel(app)
     val draft: StateFlow<Note?> = _draft.asStateFlow()
     private val _draftIsNew = MutableStateFlow(false)
     val draftIsNew: StateFlow<Boolean> = _draftIsNew.asStateFlow()
+
+    // Android may close a background app to free memory. The open note is remembered on disk and reopened.
+    init {
+        val resumeFile = File(userDir, "resume.txt")
+        viewModelScope.launch {
+            repo.load()
+            val saved = withContext(Dispatchers.IO) { runCatching { resumeFile.readText().split('|') }.getOrNull() }
+            if (saved != null && saved.size == 3 && System.currentTimeMillis() - (saved[2].toLongOrNull() ?: 0L) < RESUME_WINDOW_MS) {
+                val note = repo.notes.value.firstOrNull { it.id == saved[1] && it.deletedAt == null }
+                if (note != null && _draft.value == null && _viewingId.value == null) {
+                    if (saved[0] == "edit") editNote(note) else openDetail(note)
+                }
+            }
+            combine(_draft, _viewingId) { draft, viewing ->
+                when {
+                    draft != null -> "edit" to draft.id
+                    viewing != null -> "view" to viewing
+                    else -> null
+                }
+            }.distinctUntilChanged().collect { open ->
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (open == null) resumeFile.delete()
+                        else { resumeFile.parentFile?.mkdirs(); resumeFile.writeText("${open.first}|${open.second}|${System.currentTimeMillis()}") }
+                    }
+                }
+            }
+        }
+    }
 
     val visibleNotes: StateFlow<List<Note>> = combine(repo.notes, _query, _filter, _folderFilter) { list, q, f, folder ->
         val needle = q.trim()
@@ -337,3 +367,6 @@ class NotesViewModel(app: Application, account: Account) : AndroidViewModel(app)
         }
     }
 }
+
+/** How long after leaving the app an open note is still reopened. */
+private const val RESUME_WINDOW_MS = 12L * 60 * 60 * 1000

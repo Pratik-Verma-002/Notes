@@ -64,6 +64,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.TextLayoutResult
+import kotlin.math.ceil
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -150,7 +155,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(chatBackground()).systemBarsPadding().imePadding()) {
+    Column(modifier = Modifier.fillMaxSize().chatWallpaper().systemBarsPadding().imePadding()) {
         ChatHeader(name = name, username = profile?.username, onBack = onBack, onCall = onCall)
 
         error?.let {
@@ -263,16 +268,9 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
 }
 
 @Composable
-private fun chatBackground(): Brush {
-    val bg = MaterialTheme.colorScheme.background
-    val tint = BrandBlue.copy(alpha = 0.045f)
-    return Brush.verticalGradient(listOf(tint.compositeOver(bg), bg))
-}
-
-@Composable
 private fun ChatHeader(name: String, username: String?, onBack: () -> Unit, onCall: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground) }
@@ -376,41 +374,127 @@ private fun MessageRow(
 
 @Composable
 private fun Bubble(m: ChatMessage, vm: ConversationViewModel, mine: Boolean, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = if (mine) 5.dp else 18.dp, bottomStart = if (mine) 18.dp else 5.dp)
-    val textColor = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
-    val subtle = if (mine) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val base = modifier.widthIn(max = LocalBubbleMax.current).clip(shape)
-    val styled = if (mine) base.background(Brush.linearGradient(listOf(BrandBlue, Color(0xFF3D86FF))))
-    else base.background(if (app.notes.secret.cwp.ui.isDarkColors) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEEF2F6))
-
-    Column(modifier = styled.padding(horizontal = 12.dp, vertical = 7.dp)) {
-        if (m.replyText != null && !m.deleted) {
-            Row(
-                modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (mine) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.background.copy(alpha = 0.7f)).padding(8.dp),
-            ) {
-                Box(Modifier.width(3.dp).height(30.dp).background(if (mine) Color.White else BrandBlue, CircleShape))
-                Text(m.replyText, fontSize = 12.sp, color = subtle, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
-            }
-        }
-        if (m.deleted) {
-            Text("This message was deleted", fontSize = 14.sp, fontStyle = FontStyle.Italic, color = subtle)
-        } else if (m.isMedia) {
-            MediaContent(m, vm, textColor, subtle)
-        } else {
-            Text(m.text, fontSize = 16.sp, lineHeight = 22.sp, color = textColor)
-        }
-        Row(modifier = Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (m.edited && !m.deleted) Text("edited", fontSize = 10.sp, color = subtle)
-            Text(timeOf(m.createdAt), fontSize = 10.sp, color = subtle)
+    val look = chatColors()
+    val shape = RoundedCornerShape(topStart = if (mine) 14.dp else 4.dp, topEnd = if (mine) 4.dp else 14.dp, bottomEnd = 14.dp, bottomStart = 14.dp)
+    val textColor = look.text
+    val subtle = look.meta
+    val meta: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (m.edited && !m.deleted) Text("edited", fontSize = 10.sp, color = subtle, maxLines = 1)
+            Text(timeOf(m.createdAt), fontSize = 11.sp, color = subtle, maxLines = 1)
             if (mine) {
                 when (m.status()) {
                     MessageStatus.Sending -> Icon(Icons.Outlined.Schedule, contentDescription = "Sending", tint = subtle, modifier = Modifier.size(13.dp))
-                    MessageStatus.Sent -> Icon(Icons.Filled.Done, contentDescription = "Sent", tint = subtle, modifier = Modifier.size(14.dp))
-                    MessageStatus.Delivered -> Icon(Icons.Filled.DoneAll, contentDescription = "Delivered", tint = subtle, modifier = Modifier.size(14.dp))
-                    MessageStatus.Read -> Icon(Icons.Filled.DoneAll, contentDescription = "Read", tint = Color(0xFF9BE7FF), modifier = Modifier.size(14.dp))
+                    MessageStatus.Sent -> Icon(Icons.Filled.Done, contentDescription = "Sent", tint = subtle, modifier = Modifier.size(15.dp))
+                    MessageStatus.Delivered -> Icon(Icons.Filled.DoneAll, contentDescription = "Delivered", tint = subtle, modifier = Modifier.size(15.dp))
+                    MessageStatus.Read -> Icon(Icons.Filled.DoneAll, contentDescription = "Read", tint = Color(0xFF53BDEB), modifier = Modifier.size(15.dp))
                 }
             }
+        }
+    }
+
+    Column(
+        modifier = modifier.widthIn(max = LocalBubbleMax.current).shadow(1.dp, shape, clip = false).clip(shape)
+            .background(if (mine) look.mine else look.theirs).padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 5.dp),
+    ) {
+        if (m.replyText != null && !m.deleted) {
+            Row(modifier = Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.06f)).padding(7.dp)) {
+                Box(Modifier.width(3.dp).height(30.dp).background(BrandBlue, CircleShape))
+                Text(m.replyText, fontSize = 12.sp, color = subtle, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        if (m.isMedia && !m.deleted) {
+            MediaContent(m, vm, textColor, subtle)
+            Box(Modifier.align(Alignment.End).padding(top = 2.dp)) { meta() }
+        } else {
+            TextWithMeta(
+                text = if (m.deleted) "This message was deleted" else m.text,
+                style = TextStyle(
+                    fontSize = 16.sp, lineHeight = 21.sp, color = if (m.deleted) subtle else textColor,
+                    fontStyle = if (m.deleted) FontStyle.Italic else FontStyle.Normal,
+                ),
+                meta = meta,
+            )
+        }
+    }
+}
+
+/**
+ * Message text with the time beside it: on the last line when there is room, otherwise on its own line. The bubble
+ * is only as wide as that needs, so short messages aren't squeezed and longer ones aren't stretched.
+ */
+@Composable
+private fun TextWithMeta(text: String, style: TextStyle, meta: @Composable () -> Unit) {
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Layout(
+        content = {
+            Text(text, style = style, onTextLayout = { textLayout = it })
+            Box { meta() }
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val body = measurables[0].measure(loose)
+        val info = measurables[1].measure(loose)
+        val gap = 8.dp.roundToPx()
+        val layout = textLayout
+        val lastLine = if (layout != null && layout.lineCount > 0) ceil(layout.getLineRight(layout.lineCount - 1)).toInt() else body.width
+        val inline = lastLine + gap + info.width <= constraints.maxWidth
+        val width = if (inline) maxOf(body.width, lastLine + gap + info.width) else maxOf(body.width, info.width)
+        val height = if (inline) maxOf(body.height, info.height) else body.height + info.height
+        layout(width, height) {
+            body.placeRelative(0, 0)
+            // Slightly below the text's middle, like a footnote.
+            info.placeRelative(width - info.width, height - info.height)
+        }
+    }
+}
+
+private class ChatColors(val wallpaper: Color, val doodle: Color, val mine: Color, val theirs: Color, val text: Color, val meta: Color)
+
+/** The default chat look: warm paper with a faint pattern, green bubbles for you, white for the other person. */
+@Composable
+private fun chatColors(): ChatColors =
+    if (app.notes.secret.cwp.ui.isDarkColors) {
+        ChatColors(Color(0xFF0B141A), Color.White.copy(alpha = 0.035f), Color(0xFF005C4B), Color(0xFF202C33), Color(0xFFE9EDEF), Color(0xFF9DB0BA))
+    } else {
+        ChatColors(Color(0xFFEFE7DD), Color(0xFF6B5B45).copy(alpha = 0.09f), Color(0xFFD9FDD3), Color.White, Color(0xFF111B21), Color(0xFF667781))
+    }
+
+/** Simple original doodles (bubbles, notes, hearts, dots) repeated over the wallpaper colour. */
+@Composable
+private fun Modifier.chatWallpaper(): Modifier {
+    val look = chatColors()
+    return this.background(look.wallpaper).drawBehind {
+        val cell = 72.dp.toPx()
+        val line = Stroke(width = 1.4.dp.toPx())
+        val r = 9.dp.toPx()
+        var row = 0
+        var y = cell / 2
+        while (y < size.height) {
+            var x = if (row % 2 == 0) cell / 3 else cell * 0.83f
+            var col = 0
+            while (x < size.width) {
+                when ((row * 3 + col) % 4) {
+                    0 -> {
+                        drawRoundRect(look.doodle, Offset(x - r, y - r * 0.8f), Size(r * 2, r * 1.5f), CornerRadius(r * 0.6f), style = line)
+                        drawLine(look.doodle, Offset(x - r * 0.4f, y + r * 0.7f), Offset(x - r * 0.9f, y + r * 1.2f), line.width)
+                    }
+                    1 -> {
+                        drawCircle(look.doodle, r, Offset(x, y), style = line)
+                        drawLine(look.doodle, Offset(x, y), Offset(x, y - r * 0.55f), line.width)
+                        drawLine(look.doodle, Offset(x, y), Offset(x + r * 0.45f, y), line.width)
+                    }
+                    2 -> {
+                        drawRoundRect(look.doodle, Offset(x - r * 0.75f, y - r), Size(r * 1.5f, r * 2), CornerRadius(r * 0.25f), style = line)
+                        for (i in -1..1) drawLine(look.doodle, Offset(x - r * 0.4f, y + i * r * 0.45f), Offset(x + r * 0.4f, y + i * r * 0.45f), line.width)
+                    }
+                    else -> for (i in -1..1) drawCircle(look.doodle, r * 0.18f, Offset(x + i * r * 0.6f, y))
+                }
+                x += cell
+                col++
+            }
+            y += cell * 0.82f
+            row++
         }
     }
 }
@@ -512,7 +596,7 @@ private fun Composer(text: String, onChange: (String) -> Unit, session: PrivateS
             }
         } else {
             Row(
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceVariant)
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(scheme.surface)
                     .border(1.5.dp, if (focused) BrandBlue else scheme.outlineVariant, RoundedCornerShape(26.dp)).padding(start = 4.dp, end = 16.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
