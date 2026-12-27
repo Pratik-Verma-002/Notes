@@ -1,5 +1,6 @@
 package app.notes.secret.cwp.ui.chat
 
+import app.notes.secret.cwp.ui.VerifiedBadge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +52,10 @@ fun NewChatScreen(vm: ChatListViewModel, onBack: () -> Unit, onOpenChat: (chatId
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Avatar(p.fullName, 84.dp)
-                        Text(p.fullName, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.fullName, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+                            VerifiedBadge(p.uid, 20.dp)
+                        }
                         Text("@${p.username}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(6.dp))
                         GlassButton(

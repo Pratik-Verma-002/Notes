@@ -51,6 +51,8 @@ import app.notes.secret.cwp.notes.NotesViewModel
 import app.notes.secret.cwp.privatespace.PinStore
 import app.notes.secret.cwp.splash.LaunchLoadingScreen
 import app.notes.secret.cwp.splash.VideoSplash
+import app.notes.secret.cwp.update.AppUpdater
+import app.notes.secret.cwp.update.UpdateState
 import app.notes.secret.cwp.settings.FontSize
 import app.notes.secret.cwp.settings.ThemeMode
 import app.notes.secret.cwp.ui.auth.AuthFlow
@@ -152,6 +154,8 @@ private fun NotesRootContent(graph: AppGraph, driveAuth: DriveAuthManager) {
         return
     }
 
+    UpdateDialog()
+
     when (val s = authState) {
         is AuthState.SignedIn -> {
             val ops by graph.ops.state.collectAsState()
@@ -245,7 +249,8 @@ private fun SignedInApp(vm: NotesViewModel, auth: DriveAuthManager, graph: AppGr
                     dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Cancel") } },
                 )
             }
-            if (backupPrompt && draft == null && viewingId == null && overlay == null) {
+            val update by AppUpdater.state.collectAsState()
+            if (backupPrompt && update == UpdateState.None && draft == null && viewingId == null && overlay == null) {
                 fun close() { backupPrompt = false; graph.backupPromptShown = true }
                 BackupPrompt(auth, vm, account, onDismiss = { close() }, onRestore = { close(); overlay = "drive" })
             }

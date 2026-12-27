@@ -144,8 +144,10 @@ android {
         minSdk = 26
         //noinspection OldTargetApi
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // Each GitHub build gets a higher version, so the in-app updater can tell releases apart.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = 1 + build
+        versionName = "1.0.$build"
 
         // arm64 and 32-bit ARM phones, plus x86_64 and x86 (emulators, Chromebooks). Releases also ship one APK per ABI.
         ndk {

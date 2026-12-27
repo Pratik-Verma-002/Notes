@@ -1,5 +1,6 @@
 package app.notes.secret.cwp.ui.chat
 
+import app.notes.secret.cwp.ui.VerifiedBadge
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -163,7 +164,10 @@ private fun CallsTab(vm: CallsViewModel, listVm: ChatListViewModel, onCall: (Str
                     ) {
                         Avatar(name, 50.dp)
                         Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (missed) DangerRed else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (missed) DangerRed else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                VerifiedBadge(peer)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                                 Icon(
                                     when { outgoing -> Icons.AutoMirrored.Filled.CallMade; missed -> Icons.AutoMirrored.Filled.CallMissed; else -> Icons.AutoMirrored.Filled.CallReceived },
@@ -280,7 +284,10 @@ private fun UpdatesTab(vm: UpdatesViewModel, listVm: ChatListViewModel, onExit: 
                     ) {
                         StatusRing(active = true, seen = false) { Avatar(name, 48.dp) }
                         Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                VerifiedBadge(uid)
+                            }
                             Text(chatTime(posts.last().createdAt), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

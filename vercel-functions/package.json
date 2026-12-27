@@ -3,9 +3,10 @@
   "private": true,
   "version": "1.0.0",
   "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test test/handler.test.js" },
+  "scripts": { "test": "node --test test/*.test.js" },
   "dependencies": {
     "firebase-admin": "^13.0.0",
+    "ioredis": "^5.4.1",
     "livekit-server-sdk": "^2.9.0"
   }
 }

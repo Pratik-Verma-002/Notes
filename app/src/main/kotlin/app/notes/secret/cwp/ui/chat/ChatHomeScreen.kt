@@ -1,5 +1,6 @@
 package app.notes.secret.cwp.ui.chat
 
+import app.notes.secret.cwp.ui.VerifiedBadge
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -142,6 +143,7 @@ fun ChatHomeScreen(
                     Box {
                         ChatRow(
                             name = name,
+                            peerUid = c.otherUid,
                             preview = if (c.lastText.isEmpty()) "No messages yet" else (if (c.lastSenderId == vm.myUid) "You: " else "") + c.lastText,
                             time = chatTime(c.updatedAt),
                             unread = c.unread,
@@ -181,6 +183,7 @@ fun ChatHomeScreen(
 @Composable
 private fun ChatRow(
     name: String,
+    peerUid: String,
     preview: String,
     time: String,
     unread: Int,
@@ -197,7 +200,10 @@ private fun ChatRow(
     ) {
         Avatar(name, 52.dp)
         Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                VerifiedBadge(peerUid)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                 if (mine) Icon(Icons.Filled.Done, contentDescription = "Sent", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp).size(15.dp))
                 Text(

@@ -1,5 +1,6 @@
 package app.notes.secret.cwp.ui.chat
 
+import app.notes.secret.cwp.ui.VerifiedBadge
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -156,7 +157,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
     }
 
     Column(modifier = Modifier.fillMaxSize().chatWallpaper().systemBarsPadding().imePadding()) {
-        ChatHeader(name = name, username = profile?.username, onBack = onBack, onCall = onCall)
+        ChatHeader(name = name, peerUid = vm.otherUid, username = profile?.username, onBack = onBack, onCall = onCall)
 
         error?.let {
             Text(
@@ -268,7 +269,7 @@ fun ConversationScreen(vm: ConversationViewModel, onBack: () -> Unit, onCall: (v
 }
 
 @Composable
-private fun ChatHeader(name: String, username: String?, onBack: () -> Unit, onCall: (Boolean) -> Unit) {
+private fun ChatHeader(name: String, peerUid: String, username: String?, onBack: () -> Unit, onCall: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -276,7 +277,10 @@ private fun ChatHeader(name: String, username: String?, onBack: () -> Unit, onCa
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground) }
         Avatar(name, 42.dp)
         Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
-            Text(name, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                VerifiedBadge(peerUid)
+            }
             username?.let { Text("@$it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
         }
         HeaderAction(Icons.Outlined.Call, "Voice call") { onCall(false) }

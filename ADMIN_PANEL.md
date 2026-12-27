@@ -108,3 +108,33 @@ native code (a new screen, a new component type) still needs a normal app releas
   devices" shows the real thing on a real phone.
 * Scheduling and the minute-by-minute scheduler need the Blaze plan.
 * Version history lists the latest 30 versions in the panel (all are kept in Firestore).
+
+## Releases and verified badge (dashboard on Vercel)
+
+Open `https://notes-functions.vercel.app/admin/` and sign in with an administrator account (`admin` claim, set with
+`backend/scripts/set-admin.js`).
+
+**Deploy:** the Vercel project's Root Directory is `vercel-functions`. Set the variables in `vercel-functions/env.example`
+(`REDIS_URL` is optional), redeploy, and publish `firebase/firestore.rules` in the Firebase console.
+In Firebase console > Authentication > Settings > Authorised domains, add `notes-functions.vercel.app`.
+
+**Publish an update**
+1. Take the APK from the GitHub release ZIP (universal, or arm64 for most phones) and upload the `.apk` itself to Google Drive,
+   shared as "Anyone with the link".
+2. In the dashboard enter the version name and version code of that build (`1.0.N` has code `N+1`), paste the link,
+   choose the same APK file (fills SHA-256 and size), and save it as published.
+
+The app accepts the APK only if SHA-256, package name, version code and signing certificate all match.
+
+**Cache (Redis, cache-aside)**
+
+| Data | Key | TTL | Invalidated by |
+|---|---|---|---|
+| `GET /api/version` | `pinotes:v1:release:latest` | 60 s | save, publish/disable, delete |
+| admin release list | `pinotes:v1:release:list` | 30 s | save, publish/disable, delete |
+| admin rate limit | `pinotes:v1:rate:admin:<uid>` | 60 s window | expires |
+
+No user data is cached. Errors are never cached. If Redis is down, requests go to Firestore and a warning is logged.
+Check a hit or miss with `curl -i https://notes-functions.vercel.app/api/version` (`X-Cache: MISS`, then `HIT`).
+
+**Tests:** `cd vercel-functions && npm install && npm test`

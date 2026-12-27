@@ -109,7 +109,10 @@ fun ProfileScreen(
         ) {
             Spacer(Modifier.height(8.dp))
             Avatar(profile.name, 150.dp, Modifier.border(4.dp, MaterialTheme.colorScheme.background, CircleShape).softShadow(CircleShape), photo = photo)
-            Text(profile.name, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(top = 14.dp), textAlign = TextAlign.Center)
+            Row(modifier = Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(profile.name, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+                VerifiedBadge(com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid, 22.dp)
+            }
             if (profile.email.isNotBlank()) Text(profile.email, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val role = listOf(profile.title, profile.company).filter { it.isNotBlank() }.joinToString(" \u2022 ")
             if (role.isNotBlank()) Text(role, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)

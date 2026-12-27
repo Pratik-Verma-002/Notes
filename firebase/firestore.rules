@@ -173,6 +173,13 @@ service cloud.firestore {
       allow delete: if isOwner(ownerUid);
     }
 
+    // Blue verification badge. Only the server (admin API) writes it, so nobody can verify themselves.
+    // `releases` has no rule on purpose: only the server can read or write it.
+    match /verified/{uid} {
+      allow get: if signedIn();
+      allow list, write: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
