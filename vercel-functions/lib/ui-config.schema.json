@@ -1,0 +1,135 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Notes App UI configuration (schema v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "theme", "typography", "shapes", "spacing", "navigation", "home", "visibility", "banners", "animations", "splash", "flags"],
+  "definitions": {
+    "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primary", "secondary", "background", "surface", "surfaceVariant", "onBackground", "onSurfaceVariant", "error"],
+      "properties": {
+        "primary": { "$ref": "#/definitions/color" },
+        "secondary": { "$ref": "#/definitions/color" },
+        "background": { "$ref": "#/definitions/color" },
+        "surface": { "$ref": "#/definitions/color" },
+        "surfaceVariant": { "$ref": "#/definitions/color" },
+        "onBackground": { "$ref": "#/definitions/color" },
+        "onSurfaceVariant": { "$ref": "#/definitions/color" },
+        "error": { "$ref": "#/definitions/color" }
+      }
+    },
+    "timestamp": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?(\\.\\d+)?Z$" },
+    "tab": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "icon", "visible"],
+      "properties": {
+        "id": { "type": "string", "enum": ["home", "folders", "favorites", "more"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "icon": { "type": "string", "enum": ["home", "dashboard", "notes", "folder", "folder_open", "collections", "star", "favorite", "bookmark", "menu", "settings", "more_horiz"] },
+        "visible": { "type": "boolean" }
+      }
+    },
+    "banner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "message", "style", "dismissible"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "style": { "type": "string", "enum": ["info", "success", "warning"] },
+        "dismissible": { "type": "boolean" },
+        "startAt": { "$ref": "#/definitions/timestamp" },
+        "endAt": { "$ref": "#/definitions/timestamp" },
+        "actionLabel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "actionUrl": { "type": "string", "pattern": "^https://[^\\s]{1,190}$" }
+      }
+    }
+  },
+  "properties": {
+    "schemaVersion": { "type": "integer", "enum": [1] },
+    "theme": {
+      "type": "object", "additionalProperties": false, "required": ["light", "dark"],
+      "properties": { "light": { "$ref": "#/definitions/palette" }, "dark": { "$ref": "#/definitions/palette" } }
+    },
+    "typography": {
+      "type": "object", "additionalProperties": false, "required": ["fontScale", "fontFamily"],
+      "properties": {
+        "fontScale": { "type": "number", "minimum": 0.85, "maximum": 1.3 },
+        "fontFamily": { "type": "string", "enum": ["default", "serif", "monospace", "cursive"] }
+      }
+    },
+    "shapes": {
+      "type": "object", "additionalProperties": false, "required": ["cornerScale", "cardElevation"],
+      "properties": {
+        "cornerScale": { "type": "number", "minimum": 0, "maximum": 2 },
+        "cardElevation": { "type": "integer", "minimum": 0, "maximum": 12 }
+      }
+    },
+    "spacing": {
+      "type": "object", "additionalProperties": false, "required": ["scale"],
+      "properties": { "scale": { "type": "number", "minimum": 0.8, "maximum": 1.4 } }
+    },
+    "navigation": {
+      "type": "object", "additionalProperties": false, "required": ["style", "showLabels", "tabs"],
+      "properties": {
+        "style": { "type": "string", "enum": ["glass", "solid"] },
+        "showLabels": { "type": "boolean" },
+        "tabs": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "$ref": "#/definitions/tab" } }
+      }
+    },
+    "home": {
+      "type": "object", "additionalProperties": false,
+      "required": ["title", "showLogo", "showSearch", "showFolderChips", "showFab", "layout", "cardStyle", "searchPlaceholder"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "showLogo": { "type": "boolean" },
+        "showSearch": { "type": "boolean" },
+        "showFolderChips": { "type": "boolean" },
+        "showFab": { "type": "boolean" },
+        "layout": { "type": "string", "enum": ["masonry", "list", "compact"] },
+        "cardStyle": { "type": "string", "enum": ["elevated", "outlined", "flat"] },
+        "searchPlaceholder": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
+    "visibility": {
+      "type": "object", "additionalProperties": false,
+      "required": ["drawerFingerprint", "drawerCloudBackup", "drawerHelp", "drawerAbout", "settingsSearch", "settingsCloudBackup", "settingsAbout"],
+      "properties": {
+        "drawerFingerprint": { "type": "boolean" },
+        "drawerCloudBackup": { "type": "boolean" },
+        "drawerHelp": { "type": "boolean" },
+        "drawerAbout": { "type": "boolean" },
+        "settingsSearch": { "type": "boolean" },
+        "settingsCloudBackup": { "type": "boolean" },
+        "settingsAbout": { "type": "boolean" }
+      }
+    },
+    "banners": { "type": "array", "maxItems": 3, "items": { "$ref": "#/definitions/banner" } },
+    "animations": {
+      "type": "object", "additionalProperties": false, "required": ["enabled", "speed"],
+      "properties": { "enabled": { "type": "boolean" }, "speed": { "type": "number", "minimum": 0.5, "maximum": 2 } }
+    },
+    "splash": {
+      "type": "object", "additionalProperties": false, "required": ["enabled", "background", "title", "tagline", "durationMs"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "background": { "$ref": "#/definitions/color" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "tagline": { "type": "string", "maxLength": 60 },
+        "durationMs": { "type": "integer", "minimum": 300, "maximum": 3000 }
+      }
+    },
+    "flags": {
+      "type": "object", "additionalProperties": false, "required": ["privateSpace", "driveBackup", "sharing"],
+      "properties": {
+        "privateSpace": { "type": "boolean" },
+        "driveBackup": { "type": "boolean" },
+        "sharing": { "type": "boolean" }
+      }
+    }
+  }
+}

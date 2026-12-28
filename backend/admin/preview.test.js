@@ -54,3 +54,16 @@ test('dark theme, drawer visibility, flags and banners are reflected', async () 
   renderPreview(home, cfg, { screen: 'home' });
   assert.match(home.innerHTML, /Maintenance tonight/);
 });
+
+test('every font choice keeps the phone style attribute intact (colours and corners are not lost)', async () => {
+  const { renderPreview } = await loadPreview();
+  for (const family of ['default', 'serif', 'monospace', 'cursive']) {
+    const cfg = defaults();
+    cfg.typography.fontFamily = family;
+    const host = fakeHost();
+    renderPreview(host, cfg, {});
+    const style = host.innerHTML.match(/class="pv-phone[^"]*" style="([^"]*)"/)[1];
+    assert.match(style, /--primary:/);
+    assert.match(style, /--r:/);
+  }
+});

@@ -9,11 +9,12 @@ export const DEVICES = {
 };
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Single quotes only: these names go inside a double-quoted style="..." attribute.
 const FAMILIES = {
-  default: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',
-  serif: 'Georgia,"Times New Roman",serif',
+  default: "Roboto,system-ui,-apple-system,'Segoe UI',sans-serif",
+  serif: "Georgia,'Times New Roman',serif",
   monospace: 'ui-monospace,Menlo,Consolas,monospace',
-  cursive: '"Comic Sans MS","Brush Script MT",cursive',
+  cursive: "'Comic Sans MS','Brush Script MT',cursive",
 };
 
 const ICONS = {
@@ -40,13 +41,19 @@ const ICONS = {
 const icon = (name, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.home}</svg>`;
 
 const SAMPLE_NOTES = [
-  { t: 'Project Ideas', b: 'Build something amazing together!', bg: '#FFFFFF', age: '2 min ago' },
-  { t: 'Shopping List', b: '• Milk\n• Bread\n• Eggs', bg: '#FFF4D6', age: '5 min ago' },
-  { t: 'Study Plan', b: '• Kotlin\n• Compose\n• Firebase', bg: '#E5F1FF', age: '10 min ago' },
-  { t: 'Travel Plans', b: 'Explore new destinations', bg: '#FFFFFF', age: '1 hour ago' },
+  { t: 'Project Ideas', b: 'Build something amazing together!', color: 0, age: '2 min ago', pinned: true },
+  { t: 'Shopping List', b: '• Milk\n• Bread\n• Eggs', color: 1, age: '5 min ago' },
+  { t: 'Study Plan', b: '• Kotlin\n• Compose\n• Firebase', color: 2, age: '10 min ago' },
+  { t: 'Travel Plans', b: 'Explore new destinations', color: 4, age: '1 hour ago' },
 ];
 
-function statusBar() { return '<div class="pv-status"><span>9:41</span><span>▂▄▆ ◔ ▮</span></div>'; }
+const svg = (d, size = 16) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
+const PIN = 'M16 3l-1 1v5l3 4v2h-5v6l-1 1-1-1v-6H6v-2l3-4V4L8 3z';
+const CLOCK = 'M12 2a10 10 0 100 20 10 10 0 000-20zm1 11H7v-2h4V6h2z';
+
+function statusBar() {
+  return `<div class="pv-status"><span>9:41</span><span>${svg('M2 20h3v-4H2zm5 0h3v-8H7zm5 0h3V8h-3zm5 0h3V4h-3z', 14)}${svg('M12 4C7 4 3 6 0 9l12 13L24 9c-3-3-7-5-12-5z', 14)}${svg('M4 7h14v10H4zm15 3h2v4h-2z', 16)}</span></div>`;
+}
 
 function banners(cfg) {
   return Core.activeBanners(cfg, Date.now()).slice(0, 1).map((b) => {
@@ -55,40 +62,44 @@ function banners(cfg) {
   }).join('');
 }
 
+// The app's floating capsule bar.
 function nav(cfg, selectedId) {
   const tabs = Core.visibleTabs(cfg);
-  const items = tabs.map((t) => `<div class="pv-tab ${t.id === selectedId ? 'on' : ''}">${icon(t.icon, 22)}${cfg.navigation.showLabels ? `<small>${esc(t.label)}</small>` : ''}</div>`).join('');
+  const items = tabs.map((t) => `<div class="pv-tab ${t.id === selectedId ? 'on' : ''}">${icon(t.icon, 23)}${cfg.navigation.showLabels ? `<small>${esc(t.label)}</small>` : ''}</div>`).join('');
   return `<div class="pv-nav ${cfg.navigation.style}">${items}</div>`;
 }
 
 function homeScreen(cfg) {
   const h = cfg.home;
-  const cards = SAMPLE_NOTES.map((n) => `<div class="pv-card ${h.cardStyle}" style="background:${n.bg}"><b>${esc(n.t)}</b><p>${esc(n.b)}</p><small>${n.age}</small></div>`).join('');
+  // The app's note colours (they have separate dark shades) are CSS classes c0..c5.
+  const cards = SAMPLE_NOTES.map((n) => `<div class="pv-card ${h.cardStyle} c${n.color}"><b>${esc(n.t)}</b><p>${esc(n.b)}</p>`
+    + `<div class="pv-meta">${svg(CLOCK, 13)}<small>${n.age}</small><span class="${n.pinned ? 'pinned' : ''}">${svg(PIN, 17)}</span></div></div>`).join('');
   return `
     ${statusBar()}
     <div class="pv-body">
       ${banners(cfg)}
-      <div class="pv-head"><h1>${esc(h.title)}</h1>${h.showLogo ? '<img src="logo.png" alt="">' : `<span class="pv-ico">${icon('menu')}</span>`}</div>
-      ${h.showSearch ? `<div class="pv-search">${icon('search', 18)}<span>${esc(h.searchPlaceholder)}</span></div>` : ''}
+      <div class="pv-head"><h1>${esc(h.title)}</h1>${h.showLogo ? '<img src="logo.png" alt="">' : `<span class="pv-ico">${icon('menu', 26)}</span>`}</div>
+      ${h.showSearch ? `<div class="pv-search">${icon('search', 20)}<span>${esc(h.searchPlaceholder)}</span></div>` : ''}
       ${h.showFolderChips ? '<div class="pv-chips"><i class="on">All</i><i>Personal</i><i>Work</i><i>Study</i></div>' : ''}
       <div class="pv-grid ${h.layout}">${cards}</div>
     </div>
-    ${h.showFab ? `<div class="pv-fab">${icon('plus', 26)}</div>` : ''}
+    ${h.showFab ? `<div class="pv-fab">${icon('plus', 28)}</div>` : ''}
     ${nav(cfg, 'home')}`;
 }
 
 function settingsScreen(cfg) {
   const v = cfg.visibility, f = cfg.flags;
-  const row = (ic, t, val = '') => `<div class="pv-row"><span class="pv-tile">${icon(ic, 20)}</span><span>${t}</span><em>${val}</em></div>`;
+  const row = (ic, t, val = '') => `<div class="pv-row"><span class="pv-tile">${icon(ic, 20)}</span><span>${t}</span><em>${val}</em><u>›</u></div>`;
+  const group = (title, rows) => `<h2>${title}</h2><div class="pv-group">${rows}</div>`;
   return `
     ${statusBar()}
     <div class="pv-body">
       <div class="pv-head"><h1>Settings</h1></div>
-      ${v.settingsSearch ? `<div class="pv-search">${icon('search', 18)}<span>Search settings…</span></div>` : ''}
-      <h2>Account</h2>${row('settings', 'Profile & Account')}${row('fingerprint', 'Privacy & Security')}
-      <h2>App Settings</h2>${row('star', 'Appearance', 'Light Mode')}${row('menu', 'Font Size', 'Medium')}
-      ${v.settingsCloudBackup && f.driveBackup ? `<h2>Cloud & Backup</h2>${row('cloud', 'Google Drive', 'Connected')}${row('settings', 'Auto Sync')}` : ''}
-      ${v.settingsAbout ? `<h2>About</h2>${row('info', 'About App', 'Version 1.0')}` : ''}
+      ${v.settingsSearch ? `<div class="pv-search">${icon('search', 20)}<span>Search settings…</span></div>` : ''}
+      ${group('Account', row('settings', 'Profile & Account') + row('fingerprint', 'Privacy & Security'))}
+      ${group('App Settings', row('star', 'Appearance', 'Light') + row('menu', 'Font Size', 'Medium'))}
+      ${v.settingsCloudBackup && f.driveBackup ? group('Cloud & Backup', row('cloud', 'Google Drive', 'Connected')) : ''}
+      ${v.settingsAbout ? group('About', row('info', 'About App', '1.0')) : ''}
     </div>
     ${nav(cfg, 'more')}`;
 }
@@ -99,7 +110,7 @@ function drawerScreen(cfg) {
   return `
     ${statusBar()}
     <div class="pv-drawer">
-      <div class="pv-who"><div class="pv-avatar">R</div><b>Rahul Sharma</b><small>rahul@example.com</small></div>
+      <div class="pv-who"><div class="pv-avatar">P</div><b>Your Name</b><small>you@example.com</small></div>
       ${item('home', 'Home', true)}${item('folder', 'Folders')}${item('star', 'Favorites')}${item('folder_open', 'Archive')}${item('trash', 'Trash')}
       ${v.drawerFingerprint && f.privateSpace ? item('fingerprint', 'Fingerprint') : ''}
       <hr>
@@ -108,10 +119,9 @@ function drawerScreen(cfg) {
     </div>`;
 }
 
-function splashScreen(cfg) {
-  const s = cfg.splash;
-  const dark = Core.luminance(s.background) < 0.5;
-  return `<div class="pv-splash" style="background:${esc(s.background)};color:${dark ? '#fff' : '#0B1235'}"><img src="logo.png" alt=""><h1>${esc(s.title)}</h1><p>${esc(s.tagline)}</p>${s.enabled ? '' : '<small>(splash is switched off)</small>'}</div>`;
+// The app plays its splash video first; the configured splash is only shown if a phone cannot play the video.
+function splashScreen() {
+  return '<div class="pv-splash"><video src="splash.mp4" autoplay muted loop playsinline></video></div>';
 }
 
 export function renderPreview(host, cfg, { screen = 'home', dark = false, device = 'medium', maxHeight = 0 } = {}) {

@@ -109,32 +109,16 @@ native code (a new screen, a new component type) still needs a normal app releas
 * Scheduling and the minute-by-minute scheduler need the Blaze plan.
 * Version history lists the latest 30 versions in the panel (all are kept in Firestore).
 
-## Releases and verified badge (dashboard on Vercel)
+## Users, blue tick, ban and app updates
 
-Open `https://notes-functions.vercel.app/admin/` and sign in with an administrator account (`admin` claim, set with
-`backend/scripts/set-admin.js`).
+Everything is in the admin website (`https://cwp-notes-admin.vercel.app`, built from `backend/admin`). Its server side is
+the `vercel-functions` project at `https://notes-functions.vercel.app` (Root Directory `vercel-functions`).
 
-**Deploy:** the Vercel project's Root Directory is `vercel-functions`. Set the variables in `vercel-functions/env.example`
-(`REDIS_URL` is optional), redeploy, and publish `firebase/firestore.rules` in the Firebase console.
-In Firebase console > Authentication > Settings > Authorised domains, add `notes-functions.vercel.app`.
+Variables on that project: `FIREBASE_SERVICE_ACCOUNT` (or `FIREBASE_SERVICE_ACCOUNT_JSON`), optional `REDIS_URL`, the
+LiveKit values, and `ADMIN_ORIGIN` only if the website has a different address. Publish `firebase/firestore.rules` too.
 
-**Publish an update**
-1. Take the APK from the GitHub release ZIP (universal, or arm64 for most phones) and upload the `.apk` itself to Google Drive,
-   shared as "Anyone with the link".
-2. In the dashboard enter the version name and version code of that build (`1.0.N` has code `N+1`), paste the link,
-   choose the same APK file (fills SHA-256 and size), and save it as published.
+* **Users:** list, search by username or email, give or remove the blue tick, ban or unban.
+* **Updates:** create, publish, edit and delete app releases. Upload the `.apk` itself to Google Drive.
+* **Scheduled design publishing** needs a timer that this Vercel setup does not have; use the publish buttons.
 
-The app accepts the APK only if SHA-256, package name, version code and signing certificate all match.
-
-**Cache (Redis, cache-aside)**
-
-| Data | Key | TTL | Invalidated by |
-|---|---|---|---|
-| `GET /api/version` | `pinotes:v1:release:latest` | 60 s | save, publish/disable, delete |
-| admin release list | `pinotes:v1:release:list` | 30 s | save, publish/disable, delete |
-| admin rate limit | `pinotes:v1:rate:admin:<uid>` | 60 s window | expires |
-
-No user data is cached. Errors are never cached. If Redis is down, requests go to Firestore and a warning is logged.
-Check a hit or miss with `curl -i https://notes-functions.vercel.app/api/version` (`X-Cache: MISS`, then `HIT`).
-
-**Tests:** `cd vercel-functions && npm install && npm test`
+Tests: `cd vercel-functions && npm ci && npm test`, and `cd backend/admin && node --test *.test.js`.

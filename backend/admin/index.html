@@ -67,6 +67,40 @@
       <section id="tab-publish" class="hidden"></section>
       <section id="tab-history" class="hidden"></section>
       <section id="tab-ops" class="hidden"></section>
+
+      <section id="tab-users" class="hidden">
+        <div class="card">
+          <h2>Users</h2>
+          <input id="users-search" type="search" placeholder="Search username or full email" autocomplete="off" aria-label="Search users">
+          <div id="users-list"></div>
+          <button class="btn block hidden" id="users-more" type="button">Load more</button>
+        </div>
+      </section>
+
+      <section id="tab-updates" class="hidden">
+        <form class="card" id="release-form">
+          <h2 id="release-title">New release</h2>
+          <p class="note" id="release-current">Loading…</p>
+          <label class="f" for="versionName">Version name</label><input id="versionName" type="text" placeholder="1.0.25" required>
+          <label class="f" for="versionCode">Version code</label><input id="versionCode" type="number" min="1" required>
+          <label class="f" for="apkUrl">Google Drive link of the .apk (anyone with the link)</label><input id="apkUrl" type="url" required>
+          <label class="f" for="apk">Choose the same APK to fill SHA-256 and size (not uploaded)</label><input id="apk" type="file" accept=".apk">
+          <label class="f" for="sha256">SHA-256</label><input id="sha256" type="text" pattern="[0-9a-fA-F]{64}" required>
+          <label class="f" for="size">Size in bytes</label><input id="size" type="number" min="1">
+          <label class="f" for="description">Short description</label><input id="description" type="text" maxlength="500">
+          <label class="f" for="notes">Release notes</label><textarea id="notes" rows="4" maxlength="4000"></textarea>
+          <label class="f" for="minVersionCode">Minimum required version code (optional)</label><input id="minVersionCode" type="number" min="1">
+          <label class="check"><input type="checkbox" id="force"> Force update</label>
+          <label class="check"><input type="checkbox" id="enabled" checked> Published</label>
+          <div class="popup-preview" aria-label="Update popup preview">
+            <b id="popup-title"></b><p id="popup-text"></p>
+            <div class="popup-actions"><span id="popup-later">Later</span><span>Update now</span></div>
+          </div>
+          <button class="btn primary block" type="submit">Save release</button>
+          <button class="btn block" id="release-reset" type="button">Clear form</button>
+        </form>
+        <div class="card"><h2>History</h2><div id="release-list"></div></div>
+      </section>
     </main>
     <nav class="tabs" aria-label="Sections">
       <button data-tab="design" class="on" type="button">Design</button>
@@ -74,6 +108,8 @@
       <button data-tab="publish" type="button">Publish</button>
       <button data-tab="history" type="button">History</button>
       <button data-tab="ops" type="button">Devices</button>
+      <button data-tab="users" type="button">Users</button>
+      <button data-tab="updates" type="button">Updates</button>
     </nav>
   </div>
 
@@ -83,5 +119,6 @@
   <script src="validate.js"></script>
   <script src="core.js"></script>
   <script type="module" src="app.js"></script>
+  <script type="module" src="panel.js"></script>
 </body>
 </html>

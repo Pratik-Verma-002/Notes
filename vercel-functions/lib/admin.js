@@ -52,10 +52,22 @@ async function handleAdmin({ method, headers, body }, deps) {
         await releaseChanged();
         data = {};
         break;
+      case 'listUsers': {
+        const token = typeof input.pageToken === 'string' && input.pageToken.length < 2000 ? input.pageToken : null;
+        data = await store.listUsers(token);
+        break;
+      }
       case 'searchUsers': {
-        const prefix = String(input.query || '').trim().toLowerCase().replace(/^@/, '');
-        need(prefix, USERNAME_PREFIX, 'username (type at least 2 characters)');
-        data = { users: await store.searchUsers(prefix, 20) };
+        const q = String(input.query || '').trim().toLowerCase().replace(/^@/, '');
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q)) data = { users: await store.findByEmail(q) };
+        else data = { users: await store.searchUsers(need(q, USERNAME_PREFIX, 'username (type at least 2 characters)'), 20) };
+        break;
+      }
+      case 'setBanned': {
+        const uid = need(input.uid, ID, 'user id');
+        if (uid === user.uid) throw new ApiError(400, 'You cannot ban yourself.');
+        await store.setBanned(uid, input.banned === true, user.uid);
+        data = {};
         break;
       }
       case 'setVerified':
