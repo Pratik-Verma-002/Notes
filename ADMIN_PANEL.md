@@ -122,3 +122,9 @@ LiveKit values, and `ADMIN_ORIGIN` only if the website has a different address. 
 * **Scheduled design publishing** needs a timer that this Vercel setup does not have; use the publish buttons.
 
 Tests: `cd vercel-functions && npm ci && npm test`, and `cd backend/admin && node --test *.test.js`.
+
+**If something fails:** open `https://notes-functions.vercel.app/api/health`. It says whether the server key is set and
+which Firebase project it belongs to; it must be `notes-app-bycwp`. The website shows the same warning at the top.
+
+**AI assistant:** enter your own OpenAI-compatible base URL, model and API key. It only proposes changes to the draft
+design (checked against the schema); you apply and publish them yourself. The key stays in your browser.

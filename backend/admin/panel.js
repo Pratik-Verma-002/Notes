@@ -1,8 +1,8 @@
 // "Users" and "Updates" sections of the admin website. All changes go through the server, which checks the admin claim.
 import { getAuth } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { createSearch } from './debounce.js';
+import { callApi } from './api.js';
 
-const API = 'https://notes-functions.vercel.app/api/admin';
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...children) {
@@ -17,24 +17,7 @@ function say(message) {
   clearTimeout(say.timer);
   say.timer = setTimeout(() => toast.classList.add('hidden'), 4000);
 }
-async function api(action, payload = {}, signal) {
-  const user = getAuth().currentUser;
-  if (!user) throw new Error('Sign in first.');
-  let response;
-  try {
-    response = await fetch(API, {
-      method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
-      body: JSON.stringify({ action, ...payload }),
-    });
-  } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    throw new Error('Could not reach the server. Check that notes-functions is deployed.');
-  }
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `Server error ${response.status}`);
-  return body.data;
-}
+const api = (action, payload = {}, signal) => callApi(getAuth(), 'admin', { action, ...payload }, signal);
 
 // ---------------------------------------------------------------- users ----
 let nextPage = null;

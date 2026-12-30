@@ -2,16 +2,25 @@
 // Real Firebase and Redis wiring shared by the functions.
 const admin = require('firebase-admin');
 const { ApiError } = require('./releases.js');
+const { serviceAccount, explainTokenError } = require('./account.js');
 const { createCache, redisFromEnv } = require('./cache.js');
 
+let projectId = '';
 function firebase() {
   if (!admin.apps.length) {
-    const raw = process.env.FIREBASE_SERVICE_ACCOUNT || process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-    if (!raw) throw new Error('Set FIREBASE_SERVICE_ACCOUNT in the Vercel project.');
-    const account = JSON.parse(raw);
-    admin.initializeApp({ credential: admin.credential.cert(account), projectId: account.project_id });
+    const account = serviceAccount();
+    try { admin.initializeApp({ credential: admin.credential.cert(account), projectId: account.project_id }); } catch {
+      throw new ApiError(500, 'Server setup: the private key in FIREBASE_SERVICE_ACCOUNT is damaged. Paste the key file again and redeploy.');
+    }
+    projectId = account.project_id;
   }
   return admin;
+}
+
+/** Checks the caller's sign-in, with an error message that says what is actually wrong. */
+async function verifyIdToken(token) {
+  const app = firebase();
+  try { return await app.auth().verifyIdToken(token, true); } catch (e) { throw explainTokenError(e, token, projectId || serviceAccount().project_id); }
 }
 
 const db = () => firebase().firestore();
@@ -87,14 +96,14 @@ const store = {
 let cache;
 function deps() {
   cache ||= createCache(redisFromEnv());
-  return { store, cache, verifyIdToken: (t) => firebase().auth().verifyIdToken(t, true) };
+  return { store, cache, verifyIdToken };
 }
 
 function uiDeps() {
   const app = firebase();
   return {
     db: app.firestore(), FieldValue: app.firestore.FieldValue, Timestamp: app.firestore.Timestamp, now: () => Date.now(),
-    remoteConfig: app.remoteConfig(), verifyIdToken: (t) => app.auth().verifyIdToken(t, true),
+    remoteConfig: app.remoteConfig(), verifyIdToken,
     lookupUserByEmail: async (email) => {
       try { return await app.auth().getUserByEmail(email); } catch (e) { if (e.code === 'auth/user-not-found') return null; throw e; }
     },

@@ -1,19 +1,12 @@
 'use strict';
-// The admin website is hosted on its own address, so the admin APIs allow exactly that origin (and no other).
-const DEFAULT_ORIGIN = 'https://cwp-notes-admin.vercel.app';
-
-/** Sets CORS headers. Returns true when the request has already been answered (preflight or foreign origin). */
-function cors(req, res, env = process.env) {
-  const allowed = String(env.ADMIN_ORIGIN || DEFAULT_ORIGIN).split(',').map((s) => s.trim().replace(/\/$/, ''));
-  const origin = req.headers.origin;
+// The admin website lives on a different address. Access is controlled by the Bearer token (there are no cookies),
+// so the calling origin is echoed back; a blocked origin would only show up as an unexplained "Failed to fetch".
+/** Sets CORS headers. Returns true when the request was a preflight and is already answered. */
+function cors(req, res) {
   res.setHeader('Vary', 'Origin');
   res.setHeader('Cache-Control', 'no-store');
-  if (!allowed.includes(origin)) {
-    res.status(403).json({ error: 'This website is not allowed to use the admin API. Set ADMIN_ORIGIN.' });
-    return true;
-  }
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -22,4 +15,11 @@ function cors(req, res, env = process.env) {
   return false;
 }
 
-module.exports = { cors };
+/** Every failure still answers with JSON and CORS headers, so the website can show the reason. */
+function guard(res, error) {
+  const known = typeof error.status === 'number';
+  if (!known) console.error(error);
+  res.status(known ? error.status : 500).json({ error: known ? error.message : 'The server crashed. See the function log in Vercel.' });
+}
+
+module.exports = { cors, guard };

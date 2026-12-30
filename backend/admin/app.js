@@ -6,6 +6,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, getId
 import { getFirestore, doc, getDoc, setDoc, collection, query, orderBy, limit, getDocs, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 import { renderPreview, DEVICES } from './preview.js';
+import { callApi } from './api.js';
 
 const Core = globalThis.AdminCore;
 const Validator = globalThis.UiConfigValidator;
@@ -15,36 +16,7 @@ const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
 const db = getFirestore(fbApp);
 
-// Vercel Backend URL
-const API_BASE_URL = 'https://notes-functions.vercel.app';
-
-// API request helper
-const callFn = async (name, data) => {
-  const user = auth.currentUser;
-
-  if (!user) {
-    throw new Error('Please sign in first.');
-  }
-
-  const token = await user.getIdToken();
-
-  const response = await fetch(`${API_BASE_URL}/api/${name}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    },
-    body: JSON.stringify(data)
-  });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(result.error || result.message || 'API request failed');
-  }
-
-  return result.data ?? result;
-};
+const callFn = (name, data) => callApi(auth, name, data);
 
 // ---------------------------------------------------------------- tiny DOM helper (no innerHTML with data) ----
 function h(tag, attrs = {}, ...kids) {
@@ -183,7 +155,7 @@ const SCREENS = {
   splash: { label: 'Splash screen', preview: 'splash', groups: [{ title: 'Branding', controls: [tg('splash.enabled', 'Show splash'), { type: 'color', path: 'splash.background', label: 'Background' }, { type: 'text', path: 'splash.title', label: 'Title' }, { type: 'text', path: 'splash.tagline', label: 'Tagline' }, { type: 'range', path: 'splash.durationMs', label: 'Duration (ms)', step: 100 }] }] },
   flags: { label: 'Feature flags', preview: 'drawer', groups: [{ title: 'Turn whole features on or off', controls: [tg('flags.privateSpace', 'Private Space (fingerprint + chat)'), tg('flags.driveBackup', 'Google Drive backup'), tg('flags.sharing', 'Sharing notes')] }] },
 };
-const PREVIEW_SCREENS = { home: 'Home', settings: 'Settings', drawer: 'Side menu', splash: 'Splash' };
+const PREVIEW_SCREENS = { home: 'Home', folders: 'Folders', favorites: 'Favorites', editor: 'Note editor', drawer: 'Side menu', settings: 'Settings', archive: 'Archive', trash: 'Trash', cloud: 'Cloud & Backup', help: 'Help', about: 'About', splash: 'Splash' };
 
 function ctlRow(label, note, ...inputs) {
   return h('div', { class: 'ctl' }, h('div', { class: 'lab' }, label, note ? h('small', { text: note }) : null), ...inputs);
@@ -283,7 +255,9 @@ function buildControls() {
 // ---------------------------------------------------------------- previews ----
 function renderPreviews() {
   if (!state.config) return;
-  const opts = { screen: state.previewScreen, dark: state.dark, device: state.device };
+  // Tapping inside the phone moves between screens, like in the app.
+  const onNavigate = (screen) => { state.previewScreen = screen; syncPreviewControls(); renderPreviews(); };
+  const opts = { screen: state.previewScreen, dark: state.dark, device: state.device, onNavigate };
   if (state.tab === 'design') renderPreview($('#pv-design'), state.config, { ...opts, maxHeight: Math.max(320, window.innerHeight * 0.55) });
   if (state.tab === 'preview') renderPreview($('#pv-main'), state.config, { ...opts, maxHeight: Math.max(380, window.innerHeight * 0.72) });
 }
@@ -470,6 +444,14 @@ function wireShell() {
   });
   window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
 }
+
+// Used by the AI assistant: it reads the draft and can replace it (undo works as usual).
+window.AdminEditor = {
+  getConfig: () => state.config,
+  getSchema: () => state.schema,
+  validate: (config) => Validator.validateUiConfig(state.schema, config),
+  apply: (config) => { setConfig(config, { rebuildControls: true }); },
+};
 
 async function initEditor() {
   state.schema = await (await fetch('ui-config.schema.json')).json();

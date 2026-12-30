@@ -18,7 +18,10 @@ async function handleAdmin({ method, headers, body }, deps) {
     const auth = String((headers && headers.authorization) || '');
     if (!auth.startsWith('Bearer ')) throw new ApiError(401, 'Sign in first.');
     let user;
-    try { user = await verifyIdToken(auth.slice(7).trim()); } catch { throw new ApiError(401, 'Your sign-in expired. Sign in again.'); }
+    try { user = await verifyIdToken(auth.slice(7).trim()); } catch (e) {
+      if (e instanceof ApiError) throw e;
+      throw new ApiError(401, 'Your sign-in expired. Sign in again.');
+    }
     if (user.admin !== true) throw new ApiError(403, 'This account is not an administrator.');
     if (!(await cache.allow(`admin:${user.uid}`, 120, 60))) throw new ApiError(429, 'Too many requests. Wait a minute.');
 

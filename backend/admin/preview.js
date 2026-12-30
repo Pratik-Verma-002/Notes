@@ -62,34 +62,36 @@ function banners(cfg) {
   }).join('');
 }
 
+const TAB_SCREEN = { home: 'home', folders: 'folders', favorites: 'favorites', more: 'drawer' };
+
 // The app's floating capsule bar.
 function nav(cfg, selectedId) {
   const tabs = Core.visibleTabs(cfg);
-  const items = tabs.map((t) => `<div class="pv-tab ${t.id === selectedId ? 'on' : ''}">${icon(t.icon, 23)}${cfg.navigation.showLabels ? `<small>${esc(t.label)}</small>` : ''}</div>`).join('');
+  const items = tabs.map((t) => `<div data-go="${TAB_SCREEN[t.id] || 'home'}" class="pv-tab ${t.id === selectedId ? 'on' : ''}">${icon(t.icon, 23)}${cfg.navigation.showLabels ? `<small>${esc(t.label)}</small>` : ''}</div>`).join('');
   return `<div class="pv-nav ${cfg.navigation.style}">${items}</div>`;
 }
 
 function homeScreen(cfg) {
   const h = cfg.home;
   // The app's note colours (they have separate dark shades) are CSS classes c0..c5.
-  const cards = SAMPLE_NOTES.map((n) => `<div class="pv-card ${h.cardStyle} c${n.color}"><b>${esc(n.t)}</b><p>${esc(n.b)}</p>`
+  const cards = SAMPLE_NOTES.map((n) => `<div data-go="editor" class="pv-card ${h.cardStyle} c${n.color}"><b>${esc(n.t)}</b><p>${esc(n.b)}</p>`
     + `<div class="pv-meta">${svg(CLOCK, 13)}<small>${n.age}</small><span class="${n.pinned ? 'pinned' : ''}">${svg(PIN, 17)}</span></div></div>`).join('');
   return `
     ${statusBar()}
     <div class="pv-body">
       ${banners(cfg)}
-      <div class="pv-head"><h1>${esc(h.title)}</h1>${h.showLogo ? '<img src="logo.png" alt="">' : `<span class="pv-ico">${icon('menu', 26)}</span>`}</div>
+      <div class="pv-head"><h1>${esc(h.title)}</h1>${h.showLogo ? '<img data-go="drawer" src="logo.png" alt="Menu">' : `<span data-go="drawer" class="pv-ico">${icon('menu', 26)}</span>`}</div>
       ${h.showSearch ? `<div class="pv-search">${icon('search', 20)}<span>${esc(h.searchPlaceholder)}</span></div>` : ''}
       ${h.showFolderChips ? '<div class="pv-chips"><i class="on">All</i><i>Personal</i><i>Work</i><i>Study</i></div>' : ''}
       <div class="pv-grid ${h.layout}">${cards}</div>
     </div>
-    ${h.showFab ? `<div class="pv-fab">${icon('plus', 28)}</div>` : ''}
+    ${h.showFab ? `<div data-go="editor" class="pv-fab">${icon('plus', 28)}</div>` : ''}
     ${nav(cfg, 'home')}`;
 }
 
 function settingsScreen(cfg) {
   const v = cfg.visibility, f = cfg.flags;
-  const row = (ic, t, val = '') => `<div class="pv-row"><span class="pv-tile">${icon(ic, 20)}</span><span>${t}</span><em>${val}</em><u>›</u></div>`;
+  const row = (ic, t, val = '', go = '') => `<div class="pv-row"${go ? ` data-go="${go}"` : ''}><span class="pv-tile">${icon(ic, 20)}</span><span>${t}</span><em>${val}</em><u>›</u></div>`;
   const group = (title, rows) => `<h2>${title}</h2><div class="pv-group">${rows}</div>`;
   return `
     ${statusBar()}
@@ -98,15 +100,17 @@ function settingsScreen(cfg) {
       ${v.settingsSearch ? `<div class="pv-search">${icon('search', 20)}<span>Search settings…</span></div>` : ''}
       ${group('Account', row('settings', 'Profile & Account') + row('fingerprint', 'Privacy & Security'))}
       ${group('App Settings', row('star', 'Appearance', 'Light') + row('menu', 'Font Size', 'Medium'))}
-      ${v.settingsCloudBackup && f.driveBackup ? group('Cloud & Backup', row('cloud', 'Google Drive', 'Connected')) : ''}
-      ${v.settingsAbout ? group('About', row('info', 'About App', '1.0')) : ''}
+      ${v.settingsCloudBackup && f.driveBackup ? group('Cloud & Backup', row('cloud', 'Google Drive', 'Connected', 'cloud')) : ''}
+      ${v.settingsAbout ? group('About', row('info', 'About App', '1.0', 'about')) : ''}
     </div>
     ${nav(cfg, 'more')}`;
 }
 
+const DRAWER_SCREEN = { Home: 'home', Folders: 'folders', Favorites: 'favorites', Archive: 'archive', Trash: 'trash', Fingerprint: 'settings', 'Cloud & Backup': 'cloud', Settings: 'settings', 'Help & Support': 'help', 'About App': 'about' };
+
 function drawerScreen(cfg) {
   const v = cfg.visibility, f = cfg.flags;
-  const item = (ic, t, on = false) => `<div class="pv-ditem ${on ? 'on' : ''}">${icon(ic, 22)}<span>${t}</span></div>`;
+  const item = (ic, t, on = false) => `<div data-go="${DRAWER_SCREEN[t] || 'home'}" class="pv-ditem ${on ? 'on' : ''}">${icon(ic, 22)}<span>${t}</span></div>`;
   return `
     ${statusBar()}
     <div class="pv-drawer">
@@ -119,12 +123,30 @@ function drawerScreen(cfg) {
     </div>`;
 }
 
+// Simple screens for the other places in the app.
+function subScreen(cfg, title, body, tab) {
+  return `${statusBar()}<div class="pv-body"><div class="pv-head"><span data-go="home" class="pv-back">${svg('M20 11H8l5-5-1.5-1.5L4 12l7.5 7.5L13 18l-5-5h12z', 24)}</span><h1>${title}</h1></div>${body}</div>${tab ? nav(cfg, tab) : ''}`;
+}
+const empty = (text) => `<div class="pv-empty">${text}</div>`;
+const rows = (items) => `<div class="pv-group">${items.map(([ic, t]) => `<div class="pv-row"><span class="pv-tile">${icon(ic, 20)}</span><span>${t}</span><u>›</u></div>`).join('')}</div>`;
+
+const SUB_SCREENS = {
+  folders: (cfg) => subScreen(cfg, 'Folders', rows([['folder', 'Personal'], ['folder', 'Work'], ['folder', 'Study']]), 'folders'),
+  favorites: (cfg) => subScreen(cfg, 'Favorites', `<div class="pv-grid ${cfg.home.layout}"><div data-go="editor" class="pv-card ${cfg.home.cardStyle} c0"><b>Project Ideas</b><p>Build something amazing together!</p></div></div>`, 'favorites'),
+  editor: (cfg) => subScreen(cfg, '', '<div class="pv-note-title">Project Ideas</div><div class="pv-note-body">Build something amazing together!\n\n• Sketch the first screen\n• Ask friends for feedback</div>'),
+  archive: (cfg) => subScreen(cfg, 'Archive', empty('Archived notes appear here.')),
+  trash: (cfg) => subScreen(cfg, 'Trash', empty('Trash is empty.')),
+  cloud: (cfg) => subScreen(cfg, 'Cloud & Backup', rows([['cloud', 'Google Drive'], ['cloud', 'Back up now'], ['folder', 'Your backups']])),
+  help: (cfg) => subScreen(cfg, 'Help & Support', rows([['help', 'Common questions'], ['info', 'Contact support']])),
+  about: (cfg) => subScreen(cfg, 'About', empty('Notes App<br>Version 1.0')),
+};
+
 // The app plays its splash video first; the configured splash is only shown if a phone cannot play the video.
 function splashScreen() {
-  return '<div class="pv-splash"><video src="splash.mp4" autoplay muted loop playsinline></video></div>';
+  return '<div data-go="home" class="pv-splash"><video src="splash.mp4" autoplay muted loop playsinline></video></div>';
 }
 
-export function renderPreview(host, cfg, { screen = 'home', dark = false, device = 'medium', maxHeight = 0 } = {}) {
+export function renderPreview(host, cfg, { screen = 'home', dark = false, device = 'medium', maxHeight = 0, onNavigate = null } = {}) {
   const C = Core.derivePalette(dark ? cfg.theme.dark : cfg.theme.light, dark);
   const dev = DEVICES[device] || DEVICES.medium;
   const anim = cfg.animations.enabled ? `${(0.25 / cfg.animations.speed).toFixed(2)}s` : '0s';
@@ -135,14 +157,20 @@ export function renderPreview(host, cfg, { screen = 'home', dark = false, device
     elev: cfg.shapes.cardElevation, anim,
   };
   const style = Object.entries(vars).map(([k, v]) => `--${k}:${v}`).join(';');
-  const body = { home: homeScreen, settings: settingsScreen, drawer: drawerScreen, splash: splashScreen }[screen] || homeScreen;
+  const body = { home: homeScreen, settings: settingsScreen, drawer: drawerScreen, splash: splashScreen, ...SUB_SCREENS }[screen] || homeScreen;
   host.classList.add('pv-host');
   host.innerHTML = `<div class="pv-scale"><div class="pv-phone ${dark ? 'dark' : ''}" style="width:${dev.w}px;height:${dev.h}px;font-family:${FAMILIES[cfg.typography.fontFamily] || FAMILIES.default};${style}">${body(cfg)}</div></div>`;
-  const avail = host.clientWidth || dev.w;
+  const avail = host.clientWidth ? host.clientWidth - 10 : dev.w; // 10px: the phone's frame
   let k = Math.min(1, avail / dev.w);
   if (maxHeight) k = Math.min(k, maxHeight / dev.h);
   const scaleBox = host.firstElementChild;
   scaleBox.style.width = `${dev.w * k}px`;
   scaleBox.style.height = `${dev.h * k}px`;
   scaleBox.firstElementChild.style.transform = `scale(${k})`;
+  host.onclick = onNavigate && ((event) => {
+    const target = event.target.closest('[data-go]');
+    if (target) onNavigate(target.dataset.go);
+    // Tapping beside the open side menu closes it.
+    else if (screen === 'drawer' && event.target.closest('.pv-phone') && !event.target.closest('.pv-drawer')) onNavigate('home');
+  });
 }

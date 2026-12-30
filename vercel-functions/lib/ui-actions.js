@@ -1,5 +1,6 @@
 'use strict';
 const lib = require('./ui.js');
+const { ApiError } = require('./releases.js');
 const { validateUiConfig } = require('./ui-validate.js');
 const schema = require('./ui-config.schema.json');
 
@@ -33,7 +34,10 @@ async function handleUi({ method, action, headers, body }, deps) {
     const auth = String((headers && headers.authorization) || '');
     if (!auth.startsWith('Bearer ')) return { status: 401, json: { error: 'Sign in first.' } };
     let user;
-    try { user = await deps.verifyIdToken(auth.slice(7).trim()); } catch { return { status: 401, json: { error: 'Your sign-in expired. Sign in again.' } }; }
+    try { user = await deps.verifyIdToken(auth.slice(7).trim()); } catch (e) {
+      if (e instanceof ApiError) return { status: e.status, json: { error: e.message } };
+      return { status: 401, json: { error: 'Your sign-in expired. Sign in again.' } };
+    }
     if (user.admin !== true) return { status: 403, json: { error: 'This account is not an administrator.' } };
     const data = typeof body === 'string' ? JSON.parse(body || '{}') : body || {};
     return { status: 200, json: { data: await ACTIONS[action](data, deps, user.uid) } };

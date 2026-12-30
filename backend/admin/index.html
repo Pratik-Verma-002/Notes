@@ -25,12 +25,15 @@
 
   <div id="app" class="hidden">
     <header class="top">
-      <h1>Notes App · Admin</h1>
+      <button class="icon-btn" id="menu-btn" type="button" aria-label="Menu" aria-expanded="false">☰</button>
+      <h1 id="section-name">Design</h1>
       <span class="chip" id="chip-state">Loading…</span>
       <span class="chip" id="chip-valid"></span>
       <button class="btn" id="signout" type="button">Sign out</button>
     </header>
+    <div id="scrim"></div>
     <main>
+      <div id="server-banner" class="banner hidden" role="alert"><span id="server-problem"></span><button class="btn" id="server-retry" type="button">Check again</button></div>
       <section id="tab-design">
         <div class="toolbar">
           <button class="btn" id="undo" type="button" title="Undo">↶ Undo</button>
@@ -67,6 +70,20 @@
       <section id="tab-publish" class="hidden"></section>
       <section id="tab-history" class="hidden"></section>
       <section id="tab-ops" class="hidden"></section>
+
+      <section id="tab-ai" class="hidden">
+        <form class="card" id="ai-form">
+          <h2>AI assistant</h2>
+          <p class="note">Describe a change, such as "hide the Favorites tab" or "add a sale banner". It can change what the app's design settings support; it cannot write new app code. Your key stays in this browser.</p>
+          <label class="f" for="ai-base">Base URL (OpenAI-compatible)</label><input id="ai-base" type="url" placeholder="https://api.openai.com/v1" required>
+          <label class="f" for="ai-model">Model</label><input id="ai-model" type="text" placeholder="model name from your provider" required autocomplete="off">
+          <label class="f" for="ai-key">API key</label><input id="ai-key" type="password" required autocomplete="off">
+          <label class="check"><input type="checkbox" id="ai-remember"> Remember on this device</label>
+          <label class="f" for="ai-text">What should change?</label><textarea id="ai-text" rows="3" maxlength="1000" required></textarea>
+          <button class="btn primary block" id="ai-send" type="submit">Suggest change</button>
+        </form>
+        <div class="card hidden" id="ai-result"><b id="ai-summary"></b><ul id="ai-changes"></ul><button class="btn primary block hidden" id="ai-apply" type="button">Apply to draft</button></div>
+      </section>
 
       <section id="tab-users" class="hidden">
         <div class="card">
@@ -108,8 +125,9 @@
       <button data-tab="publish" type="button">Publish</button>
       <button data-tab="history" type="button">History</button>
       <button data-tab="ops" type="button">Devices</button>
-      <button data-tab="users" type="button">Users</button>
-      <button data-tab="updates" type="button">Updates</button>
+      <button data-tab="ai" type="button">AI assistant</button>
+      <button data-tab="users" type="button">Users &amp; blue tick</button>
+      <button data-tab="updates" type="button">App updates</button>
     </nav>
   </div>
 
@@ -120,5 +138,7 @@
   <script src="core.js"></script>
   <script type="module" src="app.js"></script>
   <script type="module" src="panel.js"></script>
+  <script type="module" src="shell.js"></script>
+  <script type="module" src="agent.js"></script>
 </body>
 </html>
